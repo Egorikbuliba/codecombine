@@ -1,0 +1,159 @@
+import { useEffect, useState } from 'react'
+import type { Board } from './types'
+import { createBoard, duplicateBoard, loadBoards, normalizeBoard, saveBoards, uid } from './lib/storage'
+import { ConfirmDialog, NameDialog } from './components/Dialogs'
+import { BoardLibrary } from './components/BoardLibrary'
+import { BoardView } from './components/BoardView'
+import { MenuIcon } from './components/Icons'
+import { Sidebar } from './components/Sidebar'
+import { WaterBackground } from './components/WaterBackground'
+
+export default function App() {
+  const [boards, setBoards] = useState<Board[]>(() => loadBoards())
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [createOpen, setCreateOpen] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<Board | null>(null)
+  const [toast, setToast] = useState<string | null>(null)
+
+  useEffect(() => {
+    saveBoards(boards)
+  }, [boards])
+
+  useEffect(() => {
+    if (!toast) return
+    const timer = window.setTimeout(() => setToast(null), 2400)
+    return () => window.clearTimeout(timer)
+  }, [toast])
+
+  const activeBoard = boards.find((board) => board.id === activeId) ?? null
+
+  const updateBoard = (next: Board) => {
+    setBoards((previous) => previous.map((board) => (board.id === next.id ? next : board)))
+  }
+
+  const handleCreate = (name: string) => {
+    const board = createBoard(name)
+    setBoards((previous) => [board, ...previous])
+    setActiveId(board.id)
+    setSidebarOpen(false)
+    setToast('Дашборд создан')
+  }
+
+  const handleDuplicate = (id: string) => {
+    const source = boards.find((board) => board.id === id)
+    if (!source) return
+    const copy = duplicateBoard(source)
+    setBoards((previous) => [copy, ...previous])
+    setToast('Копия добавлена')
+  }
+
+  const handleDelete = (id: string) => {
+    setBoards((previous) => previous.filter((board) => board.id !== id))
+    if (activeId === id) setActiveId(null)
+    setToast('Дашборд удалён')
+  }
+
+  const handleImport = async (file: File) => {
+    try {
+      const text = await file.text()
+      const parsed = JSON.parse(text)
+      const candidates = Array.isArray(parsed) ? parsed : [parsed]
+      const imported = candidates
+        .map((item) => normalizeBoard(item))
+        .filter((board): board is Board => Boolean(board))
+        .map((board) => ({ ...board, id: uid(), updatedAt: Date.now() }))
+      if (imported.length === 0) {
+        setToast('В файле нет дашборда')
+        return
+      }
+      setBoards((previous) => [...imported, ...previous])
+      setActiveId(imported[0].id)
+      setSidebarOpen(false)
+      setToast(imported.length === 1 ? 'Дашборд импортирован' : `Импортировано: ${imported.length}`)
+    } catch {
+      setToast('Не удалось прочитать JSON')
+    }
+  }
+
+  return (
+    <div className="app-shell">
+      <WaterBackground active={Boolean(activeBoard)} />
+
+      <Sidebar
+        boards={boards}
+        activeId={activeId}
+        libraryActive={!activeBoard}
+        open={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
+        onOpenBoard={(id) => {
+          setActiveId(id)
+          setSidebarOpen(false)
+        }}
+        onOpenLibrary={() => setActiveId(null)}
+        onCreate={() => setCreateOpen(true)}
+        onImport={handleImport}
+      />
+
+      <main className="main-area">
+        {!activeBoard ? (
+        <div className="mobile-topbar">
+          <button
+            type="button"
+            className="icon-button"
+            onClick={() => setSidebarOpen(true)}
+            aria-label="Открыть меню"
+          >
+            <MenuIcon size={18} />
+          </button>
+          <span>CODECOMBINE</span>
+        </div>
+        ) : null}
+
+        {activeBoard ? (
+          <BoardView
+            key={activeBoard.id}
+            board={activeBoard}
+            onChange={updateBoard}
+            onBack={() => setActiveId(null)}
+            onToggleSidebar={() => setSidebarOpen(true)}
+          />
+        ) : (
+          <BoardLibrary
+            boards={boards}
+            onOpen={(id) => setActiveId(id)}
+            onCreate={() => setCreateOpen(true)}
+            onDuplicate={handleDuplicate}
+            onDelete={(id) => {
+              const target = boards.find((board) => board.id === id) ?? null
+              setDeleteTarget(target)
+            }}
+          />
+        )}
+      </main>
+
+      {createOpen ? (
+        <NameDialog
+          title="Новый дашборд"
+          label="Название"
+          initialValue="Новый дашборд"
+          confirmLabel="Создать"
+          onConfirm={handleCreate}
+          onClose={() => setCreateOpen(false)}
+        />
+      ) : null}
+
+      {deleteTarget ? (
+        <ConfirmDialog
+          title="Удалить дашборд?"
+          text={`«${deleteTarget.name}» исчезнет из этого браузера.`}
+          confirmLabel="Удалить"
+          onConfirm={() => handleDelete(deleteTarget.id)}
+          onClose={() => setDeleteTarget(null)}
+        />
+      ) : null}
+
+      {toast ? <div className="toast">{toast}</div> : null}
+    </div>
+  )
+}

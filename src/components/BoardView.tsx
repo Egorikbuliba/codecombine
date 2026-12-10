@@ -1,0 +1,931 @@
+import {
+  MarkerType,
+  applyEdgeChanges,
+  applyNodeChanges,
+  type Connection,
+  type EdgeChange,
+  type NodeChange,
+  type ReactFlowInstance,
+} from '@xyflow/react'
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import type {
+  AppEdge,
+  AppNode,
+  Board,
+  EdgeData,
+  NodeData,
+  Shape,
+  Snapshot,
+} from '../types'
+import { EDGE_COLORS } from '../types'
+import { absolutePosition, adoptIntoGroup, boundsOf, findFreeSpot, fitGroups, resolveCollisions } from '../lib/layout'
+import { uid } from '../lib/storage'
+import { BoardCanvas } from './BoardCanvas'
+import { BoardContext, type BoardContextValue } from './BoardContext'
+import { ContextMenu, type MenuItem } from './ContextMenu'
+import { ExportDialog } from './ExportDialog'
+import { Inspector } from './Inspector'
+import {
+  ArrowLeftIcon,
+  DownloadIcon,
+  GroupIcon,
+  MenuIcon,
+  PlusIcon,
+  RedoIcon,
+  UndoIcon,
+} from './Icons'
+
+type MenuState =
+  | { kind: 'pane'; x: number; y: number; flowX: number; flowY: number }
+  | { kind: 'node'; x: number; y: number; id: string }
+  | { kind: 'edge'; x: number; y: number; id: string }
+
+interface BoardViewProps {
+  board: Board
+  onChange: (board: Board) => void
+  onBack: () => void
+  onToggleSidebar: () => void
+}
+
+function cloneNodes(nodes: AppNode[]): AppNode[] {
+  return nodes.map((node) => ({
+    ...node,
+    position: { ...node.position },
+    data: { ...node.data },
+    style: node.style ? { ...node.style } : undefined,
+  }))
+}
+
+function cloneEdges(edges: AppEdge[]): AppEdge[] {
+  return edges.map((edge) => ({
+    ...edge,
+    data: edge.data ? { ...edge.data } : undefined,
+    style: edge.style ? { ...edge.style } : undefined,
+  }))
+}
+
+function cleanNodes(nodes: AppNode[]): AppNode[] {
+  return cloneNodes(nodes).map((node) => ({ ...node, selected: false }))
+}
+
+function cleanEdges(edges: AppEdge[]): AppEdge[] {
+  return cloneEdges(edges).map((edge) => ({ ...edge, selected: false }))
+}
+
+export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardViewProps) {
+  const [nodes, setNodes] = useState<AppNode[]>(board.nodes)
+  const [edges, setEdges] = useState<AppEdge[]>(board.edges)
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null)
+  const [editingNodeId, setEditingNodeId] = useState<string | null>(null)
+  const [connectFrom, setConnectFrom] = useState<string | null>(null)
+  const [menu, setMenu] = useState<MenuState | null>(null)
+  const [exportOpen, setExportOpen] = useState(false)
+
+  const nodesRef = useRef(nodes)
+  const edgesRef = useRef(edges)
+  const boardRef = useRef(board)
+  const flowRef = useRef<ReactFlowInstance<AppNode, AppEdge> | null>(null)
+  const firstSave = useRef(true)
+  const lastTextRecord = useRef(0)
+  const historyRef = useRef<{ past: Snapshot[]; future: Snapshot[] }>({ past: [], future: [] })
+  const draggedNodeRef = useRef<string | null>(null)
+  const [, bumpHistory] = useReducer((value: number) => value + 1, 0)
+
+  nodesRef.current = nodes
+  edgesRef.current = edges
+  boardRef.current = board
+
+  const record = useCallback(() => {
+    const history = historyRef.current
+    history.past.push({
+      nodes: cleanNodes(nodesRef.current),
+      edges: cleanEdges(edgesRef.current),
+    })
+    if (history.past.length > 80) history.past.shift()
+    history.future = []
+    bumpHistory()
+  }, [])
+
+  const recordText = useCallback(() => {
+    if (Date.now() - lastTextRecord.current > 800) {
+      record()
+      lastTextRecord.current = Date.now()
+    }
+  }, [record])
+
+  const undo = useCallback(() => {
+    const history = historyRef.current
+    const previous = history.past.pop()
+    if (!previous) return
+    history.future.push({
+      nodes: cleanNodes(nodesRef.current),
+      edges: cleanEdges(edgesRef.current),
+    })
+    setNodes(previous.nodes)
+    setEdges(previous.edges)
+    setSelectedNodeId(null)
+    setSelectedEdgeId(null)
+    setEditingNodeId(null)
+    bumpHistory()
+  }, [])
+
+  const redo = useCallback(() => {
+    const history = historyRef.current
+    const next = history.future.pop()
+    if (!next) return
+    history.past.push({
+      nodes: cleanNodes(nodesRef.current),
+      edges: cleanEdges(edgesRef.current),
+    })
+    setNodes(next.nodes)
+    setEdges(next.edges)
+    setSelectedNodeId(null)
+    setSelectedEdgeId(null)
+    setEditingNodeId(null)
+    bumpHistory()
+  }, [])
+
+  const saveNow = useCallback(() => {
+    onChange({
+      ...boardRef.current,
+      nodes: cleanNodes(nodesRef.current),
+      edges: cleanEdges(edgesRef.current),
+      updatedAt: Date.now(),
+    })
+  }, [onChange])
+
+  const saveRef = useRef(saveNow)
+  saveRef.current = saveNow
+
+  useEffect(() => {
+    if (firstSave.current) {
+      firstSave.current = false
+      return
+    }
+    const timer = window.setTimeout(saveNow, 260)
+    return () => window.clearTimeout(timer)
+  }, [nodes, edges, saveNow])
+
+  useEffect(() => {
+    return () => {
+      saveRef.current()
+    }
+  }, [])
+
+  useEffect(() => {
+    const previous = document.title
+    document.title = `${board.name} · CodeCombine`
+    return () => {
+      document.title = previous
+    }
+  }, [board.name])
+
+  const handleNameChange = (name: string) => {
+    onChange({
+      ...boardRef.current,
+      name,
+      nodes: cleanNodes(nodesRef.current),
+      edges: cleanEdges(edgesRef.current),
+      updatedAt: Date.now(),
+    })
+  }
+
+  const handleBack = () => {
+    saveNow()
+    onBack()
+  }
+
+  const centerFlowPosition = useCallback(() => {
+    const rect = document.querySelector('.canvas-wrap')?.getBoundingClientRect()
+    if (flowRef.current && rect) {
+      return flowRef.current.screenToFlowPosition({
+        x: rect.left + rect.width / 2,
+        y: rect.top + rect.height / 2,
+      })
+    }
+    return { x: 0, y: 0 }
+  }, [])
+
+  const addBlockAt = useCallback(
+    (position?: { x: number; y: number }) => {
+      record()
+      const size = { width: 240, height: 140 }
+      const center = position ?? centerFlowPosition()
+      const spot = findFreeSpot(
+        nodesRef.current,
+        { x: center.x - size.width / 2, y: center.y - size.height / 2 },
+        size,
+      )
+      const node: AppNode = {
+        id: uid(),
+        type: 'block',
+        position: spot,
+        data: {
+          title: 'Новый блок',
+          text: '',
+          shape: 'rectangle',
+          tone: 'dark',
+          fontSize: 14,
+          fontFamily: 'sans',
+          highlighted: false,
+        },
+        style: { width: size.width, height: size.height },
+        zIndex: 1,
+      }
+      setNodes((previous) => {
+        const withNode = [
+          ...previous.map((item) => (item.selected ? { ...item, selected: false } : item)),
+          node,
+        ]
+        const adopted = adoptIntoGroup(withNode, node.id)
+        return fitGroups(resolveCollisions(adopted, 18, undefined, node.id))
+      })
+      setEdges((previous) => previous.map((edge) => ({ ...edge, selected: false })))
+      setSelectedNodeId(node.id)
+      setSelectedEdgeId(null)
+      setEditingNodeId(node.id)
+      setMenu(null)
+    },
+    [centerFlowPosition, record],
+  )
+
+  const addConnection = useCallback(
+    (source: string, target: string) => {
+      if (source === target) return
+      const sourceNode = nodesRef.current.find((node) => node.id === source)
+      const targetNode = nodesRef.current.find((node) => node.id === target)
+      if (!sourceNode || !targetNode) return
+      if (sourceNode.type === 'group' || targetNode.type === 'group') return
+      if (edgesRef.current.some((edge) => edge.source === source && edge.target === target)) return
+
+      record()
+      const color = EDGE_COLORS[2]
+      const edge: AppEdge = {
+        id: uid(),
+        source,
+        target,
+        type: 'smoothstep',
+        data: { color, label: '' },
+        style: { stroke: color, strokeWidth: 1.4 },
+        markerEnd: { type: MarkerType.ArrowClosed, color, width: 18, height: 18 },
+        labelStyle: {
+          fill: '#e8e8e5',
+          fontSize: 11,
+          fontFamily: '"JetBrains Mono", monospace',
+        },
+        labelBgStyle: { fill: '#0a0a0a' },
+        labelBgPadding: [6, 3] as [number, number],
+        labelBgBorderRadius: 2,
+      }
+      setEdges((previous) => [...previous, edge])
+      setSelectedEdgeId(edge.id)
+      setSelectedNodeId(null)
+      setConnectFrom(null)
+    },
+    [record],
+  )
+
+  const updateNodeData = useCallback(
+    (id: string, patch: Partial<NodeData>) => {
+      if (patch.title !== undefined || patch.text !== undefined) {
+        recordText()
+      } else {
+        record()
+      }
+      setNodes((previous) => {
+        let override: { id: string; width: number; height: number } | undefined
+        const updated = previous.map((node) => {
+          if (node.id !== id) return node
+          let next: AppNode = { ...node, data: { ...node.data, ...patch } }
+          if (patch.shape) {
+            const shape = patch.shape as Shape
+            let width = 240
+            let height = 140
+            if (shape === 'square') {
+              width = 180
+              height = 180
+            } else if (shape === 'circle') {
+              width = 200
+              height = 200
+            } else if (shape === 'diamond') {
+              width = 200
+              height = 200
+            } else if (shape === 'triangle') {
+              width = 220
+              height = 190
+            }
+            next = { ...next, width, height, style: { ...next.style, width, height } }
+            override = { id, width, height }
+          }
+          return next
+        })
+        return override ? fitGroups(resolveCollisions(updated, 18, override)) : updated
+      })
+    },
+    [record, recordText],
+  )
+
+  const updateEdge = useCallback(
+    (id: string, patch: Partial<EdgeData>) => {
+      record()
+      setEdges((previous) =>
+        previous.map((edge) => {
+          if (edge.id !== id) return edge
+          const color = patch.color ?? edge.data?.color ?? EDGE_COLORS[2]
+          const label = patch.label !== undefined ? patch.label : edge.data?.label
+          return {
+            ...edge,
+            label: label || undefined,
+            data: { ...edge.data, ...patch, color },
+            style: { ...edge.style, stroke: color, strokeWidth: 1.4 },
+            markerEnd: { type: MarkerType.ArrowClosed, color, width: 18, height: 18 },
+          }
+        }),
+      )
+    },
+    [record],
+  )
+
+  const deleteNode = useCallback(
+    (id: string) => {
+      const node = nodesRef.current.find((item) => item.id === id)
+      if (!node) return
+      record()
+      if (node.type === 'group') {
+        setNodes((previous) =>
+          previous
+            .filter((item) => item.id !== id)
+            .map((item) =>
+              item.parentId === id
+                ? {
+                    ...item,
+                    parentId: undefined,
+                    extent: undefined,
+                    position: {
+                      x: node.position.x + item.position.x,
+                      y: node.position.y + item.position.y,
+                    },
+                  }
+                : item,
+            ),
+        )
+      } else {
+        setNodes((previous) => previous.filter((item) => item.id !== id))
+        setEdges((previous) => previous.filter((edge) => edge.source !== id && edge.target !== id))
+      }
+      setSelectedNodeId(null)
+      setSelectedEdgeId(null)
+      setEditingNodeId(null)
+    },
+    [record],
+  )
+
+  const deleteEdge = useCallback(
+    (id: string) => {
+      record()
+      setEdges((previous) => previous.filter((edge) => edge.id !== id))
+      setSelectedEdgeId(null)
+    },
+    [record],
+  )
+
+  const duplicateNode = useCallback(
+    (id: string) => {
+      const node = nodesRef.current.find((item) => item.id === id)
+      if (!node || node.type === 'group') return
+      record()
+      const copy: AppNode = {
+        ...node,
+        id: uid(),
+        position: { x: node.position.x + 36, y: node.position.y + 36 },
+        selected: true,
+        data: {
+          ...node.data,
+          title: `${String(node.data.title || 'Блок')} копия`,
+        },
+      }
+      setNodes((previous) => [
+        ...previous.map((item) => (item.selected ? { ...item, selected: false } : item)),
+        copy,
+      ])
+      setEdges((previous) => previous.map((edge) => ({ ...edge, selected: false })))
+      setSelectedNodeId(copy.id)
+      setSelectedEdgeId(null)
+    },
+    [record],
+  )
+
+  const groupSelected = useCallback(() => {
+    const selected = nodesRef.current.filter(
+      (node) => node.selected && node.type !== 'group' && !node.parentId,
+    )
+    if (selected.length < 2) return
+    record()
+    const bounds = boundsOf(selected)
+    const padding = 30
+    const top = 48
+    const position = { x: bounds.x - padding, y: bounds.y - top }
+    const width = bounds.width + padding * 2
+    const height = bounds.height + top + padding
+    const groupId = uid()
+    const group: AppNode = {
+      id: groupId,
+      type: 'group',
+      position,
+      data: { title: 'Группа', text: '' },
+      style: { width, height },
+      zIndex: 0,
+      selected: false,
+    }
+    const ids = new Set(selected.map((node) => node.id))
+    const updated = nodesRef.current.map((node) => {
+      if (!ids.has(node.id)) return node
+      const absolute = absolutePosition(node, nodesRef.current)
+      return {
+        ...node,
+        parentId: groupId,
+        extent: 'parent' as const,
+        position: { x: absolute.x - position.x, y: absolute.y - position.y },
+        zIndex: 1,
+        selected: false,
+      }
+    })
+    setNodes([group, ...updated])
+    setSelectedNodeId(groupId)
+    setSelectedEdgeId(null)
+  }, [record])
+
+  const ungroup = useCallback(
+    (groupId: string) => {
+      const group = nodesRef.current.find((node) => node.id === groupId)
+      if (!group) return
+      record()
+      setNodes(
+        nodesRef.current
+          .filter((node) => node.id !== groupId)
+          .map((node) =>
+            node.parentId === groupId
+              ? {
+                  ...node,
+                  parentId: undefined,
+                  extent: undefined,
+                  position: {
+                    x: group.position.x + node.position.x,
+                    y: group.position.y + node.position.y,
+                  },
+                  zIndex: 1,
+                }
+              : node,
+          ),
+      )
+      setSelectedNodeId(null)
+      setSelectedEdgeId(null)
+    },
+    [record],
+  )
+
+  const handleNodesChange = useCallback((changes: NodeChange<AppNode>[]) => {
+    setNodes((previous) => {
+      const next = applyNodeChanges(changes, previous)
+      const resizeFinished = changes.some(
+        (change) => change.type === 'dimensions' && change.resizing === false,
+      )
+      return resizeFinished ? fitGroups(resolveCollisions(next)) : next
+    })
+  }, [])
+
+  const handleEdgesChange = useCallback((changes: EdgeChange<AppEdge>[]) => {
+    setEdges((previous) => applyEdgeChanges(changes, previous))
+  }, [])
+
+  const handleNodeDragStart = useCallback(
+    (node: AppNode) => {
+      record()
+      draggedNodeRef.current = node.id
+      setMenu(null)
+      setNodes((previous) =>
+        previous.map((item) => {
+          if (item.id === node.id) return { ...item, selected: true }
+          return node.selected ? item : { ...item, selected: false }
+        }),
+      )
+      setEdges((previous) => previous.map((edge) => ({ ...edge, selected: false })))
+      setSelectedNodeId(node.id)
+      setSelectedEdgeId(null)
+    },
+    [record],
+  )
+
+  const handleNodeDragStop = useCallback(() => {
+    const anchor = draggedNodeRef.current ?? undefined
+    draggedNodeRef.current = null
+    setNodes((previous) => {
+      const adopted = anchor ? adoptIntoGroup(previous, anchor) : previous
+      return fitGroups(resolveCollisions(adopted, 18, undefined, anchor))
+    })
+  }, [])
+
+  const handleNodeContextMenu = useCallback((event: React.MouseEvent, node: AppNode) => {
+    event.preventDefault()
+    event.stopPropagation()
+    setSelectedNodeId(node.id)
+    setSelectedEdgeId(null)
+    setNodes((previous) =>
+      previous.map((item) => ({ ...item, selected: item.id === node.id })),
+    )
+    setEdges((previous) => previous.map((edge) => ({ ...edge, selected: false })))
+    setMenu({ kind: 'node', x: event.clientX, y: event.clientY, id: node.id })
+  }, [])
+
+  const handleEdgeContextMenu = useCallback((event: React.MouseEvent, edge: AppEdge) => {
+    event.preventDefault()
+    event.stopPropagation()
+    setSelectedEdgeId(edge.id)
+    setSelectedNodeId(null)
+    setEdges((previous) =>
+      previous.map((item) => ({ ...item, selected: item.id === edge.id })),
+    )
+    setNodes((previous) => previous.map((item) => ({ ...item, selected: false })))
+    setMenu({ kind: 'edge', x: event.clientX, y: event.clientY, id: edge.id })
+  }, [])
+
+  const handlePaneContextMenu = useCallback((event: React.MouseEvent | MouseEvent) => {
+    event.preventDefault()
+    const point =
+      flowRef.current?.screenToFlowPosition({ x: event.clientX, y: event.clientY }) ?? {
+        x: 0,
+        y: 0,
+      }
+    setMenu({ kind: 'pane', x: event.clientX, y: event.clientY, flowX: point.x, flowY: point.y })
+  }, [])
+
+  const handlePaneClick = useCallback(() => {
+    setMenu(null)
+    setConnectFrom(null)
+    setSelectedNodeId(null)
+    setSelectedEdgeId(null)
+    setNodes((previous) =>
+      previous.some((item) => item.selected)
+        ? previous.map((item) => ({ ...item, selected: false }))
+        : previous,
+    )
+    setEdges((previous) =>
+      previous.some((edge) => edge.selected)
+        ? previous.map((edge) => ({ ...edge, selected: false }))
+        : previous,
+    )
+  }, [])
+
+  const handleNodeClick = useCallback(
+    (event: React.MouseEvent, node: AppNode) => {
+      if (connectFrom) {
+        if (node.id !== connectFrom) addConnection(connectFrom, node.id)
+        setConnectFrom(null)
+        return
+      }
+      const additive = event.shiftKey || event.metaKey || event.ctrlKey
+      if (additive && node.type !== 'group') {
+        const nextSelected = !node.selected
+        setNodes((previous) =>
+          previous.map((item) =>
+            item.id === node.id ? { ...item, selected: nextSelected } : item,
+          ),
+        )
+        setSelectedNodeId(nextSelected ? node.id : null)
+        setSelectedEdgeId(null)
+        setEdges((previous) => previous.map((edge) => ({ ...edge, selected: false })))
+        setMenu(null)
+        return
+      }
+      if (selectedNodeId === node.id && node.type !== 'group') {
+        setEditingNodeId(node.id)
+        return
+      }
+      setNodes((previous) =>
+        previous.map((item) => ({ ...item, selected: item.id === node.id })),
+      )
+      setEdges((previous) => previous.map((edge) => ({ ...edge, selected: false })))
+      setSelectedNodeId(node.id)
+      setSelectedEdgeId(null)
+      setMenu(null)
+    },
+    [addConnection, connectFrom, selectedNodeId],
+  )
+
+  const handleEdgeClick = useCallback((event: React.MouseEvent, edge: AppEdge) => {
+    setEdges((previous) =>
+      previous.map((item) => ({ ...item, selected: item.id === edge.id })),
+    )
+    setNodes((previous) => previous.map((item) => ({ ...item, selected: false })))
+    setSelectedEdgeId(edge.id)
+    setSelectedNodeId(null)
+    setMenu(null)
+  }, [])
+
+  const isValidConnection = useCallback((connection: Connection | AppEdge) => {
+    if (!connection.source || !connection.target || connection.source === connection.target) {
+      return false
+    }
+    const source = nodesRef.current.find((node) => node.id === connection.source)
+    const target = nodesRef.current.find((node) => node.id === connection.target)
+    return Boolean(source && target && source.type !== 'group' && target.type !== 'group')
+  }, [])
+
+  const startConnect = useCallback((id: string) => {
+    setConnectFrom(id)
+    setSelectedNodeId(null)
+    setSelectedEdgeId(null)
+    setMenu(null)
+  }, [])
+
+  const selectedNode = nodes.find((node) => node.id === selectedNodeId) ?? null
+  const selectedEdge = edges.find((edge) => edge.id === selectedEdgeId) ?? null
+  const selectedBlocks = nodes.filter(
+    (node) => node.selected && node.type !== 'group' && !node.parentId,
+  )
+  const canUndo = historyRef.current.past.length > 0
+  const canRedo = historyRef.current.future.length > 0
+
+  const contextValue: BoardContextValue = useMemo(
+    () => ({
+      updateNodeData,
+      editingNodeId,
+      setEditingNodeId,
+      connectFrom,
+      startConnect,
+      openNodeMenu: (event, id) => {
+        const node = nodesRef.current.find((item) => item.id === id)
+        if (node) handleNodeContextMenu(event, node)
+      },
+      openEdgeMenu: (event, id) => {
+        const edge = edgesRef.current.find((item) => item.id === id)
+        if (edge) handleEdgeContextMenu(event, edge)
+      },
+    }),
+    [
+      updateNodeData,
+      editingNodeId,
+      connectFrom,
+      startConnect,
+      handleNodeContextMenu,
+      handleEdgeContextMenu,
+    ],
+  )
+
+  const menuItems: MenuItem[] = useMemo(() => {
+    if (!menu) return []
+    if (menu.kind === 'pane') {
+      const items: MenuItem[] = [
+        {
+          label: 'Новый блок',
+          hint: 'ПКМ',
+          onClick: () => addBlockAt({ x: menu.flowX, y: menu.flowY }),
+        },
+      ]
+      if (selectedBlocks.length >= 2) {
+        items.push({ label: 'Объединить в группу', onClick: groupSelected })
+      }
+      items.push({
+        label: 'Сбросить вид',
+        onClick: () => flowRef.current?.fitView({ padding: 0.35, maxZoom: 1.1 }),
+      })
+      return items
+    }
+    if (menu.kind === 'edge') {
+      return [
+        { label: 'Настройки связи', onClick: () => setSelectedEdgeId(menu.id) },
+        {
+          label: 'Удалить связь',
+          danger: true,
+          onClick: () => deleteEdge(menu.id),
+        },
+      ]
+    }
+    const node = nodes.find((item) => item.id === menu.id)
+    if (!node) return []
+    if (node.type === 'group') {
+      return [
+        { label: 'Настройки группы', onClick: () => setSelectedNodeId(node.id) },
+        { label: 'Разгруппировать', onClick: () => ungroup(node.id) },
+        { label: 'Удалить группу', danger: true, onClick: () => deleteNode(node.id) },
+      ]
+    }
+    return [
+      {
+        label: 'Редактировать',
+        onClick: () => {
+          setSelectedNodeId(node.id)
+          setEditingNodeId(node.id)
+        },
+      },
+      { label: 'Настройки', onClick: () => setSelectedNodeId(node.id) },
+      {
+        label: 'Связать',
+        onClick: () => {
+          startConnect(node.id)
+        },
+      },
+      { label: 'Дублировать', onClick: () => duplicateNode(node.id) },
+      { label: 'Удалить', danger: true, onClick: () => deleteNode(node.id) },
+    ]
+  }, [
+    menu,
+    selectedBlocks.length,
+    addBlockAt,
+    groupSelected,
+    deleteEdge,
+    deleteNode,
+    ungroup,
+    startConnect,
+    duplicateNode,
+    nodes,
+  ])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement
+      if (target.closest('input, textarea, select, [contenteditable="true"]')) {
+        if (event.key === 'Escape') target.blur()
+        return
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+        event.preventDefault()
+        if (event.shiftKey) redo()
+        else undo()
+        return
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
+        event.preventDefault()
+        redo()
+        return
+      }
+      if (event.key === 'Delete' || event.key === 'Backspace') {
+        if (selectedNodeId) {
+          event.preventDefault()
+          deleteNode(selectedNodeId)
+        } else if (selectedEdgeId) {
+          event.preventDefault()
+          deleteEdge(selectedEdgeId)
+        }
+      }
+      if (event.key === 'Escape') {
+        setConnectFrom(null)
+        setMenu(null)
+        setSelectedNodeId(null)
+        setSelectedEdgeId(null)
+        setEditingNodeId(null)
+        setNodes((previous) =>
+          previous.some((item) => item.selected)
+            ? previous.map((item) => ({ ...item, selected: false }))
+            : previous,
+        )
+        setEdges((previous) =>
+          previous.some((edge) => edge.selected)
+            ? previous.map((edge) => ({ ...edge, selected: false }))
+            : previous,
+        )
+      }
+      if (event.key === 'Enter' && selectedNodeId) {
+        const node = nodesRef.current.find((item) => item.id === selectedNodeId)
+        if (node && node.type !== 'group') setEditingNodeId(selectedNodeId)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [selectedNodeId, selectedEdgeId, undo, redo, deleteNode, deleteEdge])
+
+  return (
+    <div className="board-view">
+      <header className="board-topbar">
+        <div className="board-topbar-left">
+          <button
+            type="button"
+            className="icon-button mobile-only"
+            onClick={onToggleSidebar}
+            aria-label="Открыть меню"
+          >
+            <MenuIcon size={18} />
+          </button>
+          <button type="button" className="icon-button" onClick={handleBack} aria-label="К списку дашбордов">
+            <ArrowLeftIcon size={17} />
+          </button>
+          <input
+            className="board-title-input"
+            value={board.name}
+            onChange={(event) => handleNameChange(event.target.value)}
+            aria-label="Название дашборда"
+          />
+        </div>
+
+        <div className="board-topbar-right">
+          <span className="save-state">
+            <span className="status-dot" aria-hidden="true" />
+            Сохранено
+          </span>
+          <div className="toolbar-group">
+            <button
+              type="button"
+              className="icon-button"
+              onClick={undo}
+              disabled={!canUndo}
+              title="Отменить"
+              aria-label="Отменить"
+            >
+              <UndoIcon size={16} />
+            </button>
+            <button
+              type="button"
+              className="icon-button"
+              onClick={redo}
+              disabled={!canRedo}
+              title="Повторить"
+              aria-label="Повторить"
+            >
+              <RedoIcon size={16} />
+            </button>
+          </div>
+          <button type="button" className="button button-ghost topbar-button" onClick={() => addBlockAt()}>
+            <PlusIcon size={15} />
+            <span>Блок</span>
+          </button>
+          <button
+            type="button"
+            className="button button-ghost topbar-button"
+            onClick={groupSelected}
+            disabled={selectedBlocks.length < 2}
+            title="Shift+клик по блокам, потом нажми"
+          >
+            <GroupIcon size={15} />
+            <span>Группа</span>
+          </button>
+          <button type="button" className="button button-light" onClick={() => setExportOpen(true)}>
+            <DownloadIcon size={15} />
+            <span>Экспорт</span>
+          </button>
+        </div>
+      </header>
+
+      <div className="board-main">
+        <BoardContext.Provider value={contextValue}>
+          <BoardCanvas
+            nodes={nodes}
+            edges={edges}
+            onNodesChange={handleNodesChange}
+            onEdgesChange={handleEdgesChange}
+            onConnect={(connection: Connection) => {
+              if (connection.source && connection.target) {
+                addConnection(connection.source, connection.target)
+              }
+            }}
+            onInit={(instance) => {
+              flowRef.current = instance
+            }}
+            onNodeContextMenu={handleNodeContextMenu}
+            onEdgeContextMenu={handleEdgeContextMenu}
+            onPaneContextMenu={handlePaneContextMenu}
+            onPaneClick={handlePaneClick}
+            onNodeClick={handleNodeClick}
+            onEdgeClick={handleEdgeClick}
+            onNodeDragStart={handleNodeDragStart}
+            onNodeDragStop={handleNodeDragStop}
+            isValidConnection={isValidConnection}
+            empty={nodes.filter((node) => node.type !== 'group').length === 0}
+            onCreateBlock={() => addBlockAt()}
+          />
+        </BoardContext.Provider>
+
+        <Inspector
+          node={selectedNode}
+          edge={selectedEdge}
+          onUpdateNode={updateNodeData}
+          onDeleteNode={deleteNode}
+          onDuplicateNode={duplicateNode}
+          onUngroup={ungroup}
+          onUpdateEdge={updateEdge}
+          onDeleteEdge={deleteEdge}
+          onClose={() => {
+            setSelectedNodeId(null)
+            setSelectedEdgeId(null)
+          }}
+        />
+      </div>
+
+      {connectFrom ? (
+        <div className="connect-banner">
+          <span className="status-dot" aria-hidden="true" />
+          Выбери блок для связи
+          <button type="button" onClick={() => setConnectFrom(null)}>
+            Esc
+          </button>
+        </div>
+      ) : null}
+
+      {menu ? <ContextMenu x={menu.x} y={menu.y} items={menuItems} onClose={() => setMenu(null)} /> : null}
+
+      {exportOpen ? (
+        <ExportDialog board={board} nodes={nodes} edges={edges} onClose={() => setExportOpen(false)} />
+      ) : null}
+    </div>
+  )
+}
