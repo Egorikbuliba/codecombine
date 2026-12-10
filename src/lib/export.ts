@@ -2,7 +2,7 @@ import type { AppEdge, AppNode, Board } from '../types'
 import { orderedBlocks, shortText } from './layout'
 
 export function buildAiText(board: Board, nodes: AppNode[], edges: AppEdge[]): string {
-  const blocks = orderedBlocks(nodes)
+  const blocks = orderedBlocks(nodes).filter((node) => !node.data.excludeFromExport)
   const numbers = new Map<string, number>()
   blocks.forEach((node, index) => numbers.set(node.id, index + 1))
 
@@ -77,7 +77,7 @@ function mermaidLabel(node: AppNode): string {
 }
 
 export function buildMermaid(nodes: AppNode[], edges: AppEdge[]): string {
-  const blocks = orderedBlocks(nodes)
+  const blocks = orderedBlocks(nodes).filter((node) => !node.data.excludeFromExport)
   const numbers = new Map<string, string>()
   blocks.forEach((node, index) => numbers.set(node.id, `b${index + 1}`))
 

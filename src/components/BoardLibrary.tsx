@@ -2,6 +2,7 @@ import type { Board } from '../types'
 import { absolutePosition, boundsOf, nodeHeight, nodeWidth } from '../lib/layout'
 import { blockCountLabel, formatDate } from '../lib/format'
 import { CopyIcon, PenIcon, PlusIcon, TrashIcon } from './Icons'
+import { PixelLogo } from './PixelLogo'
 
 function MiniPreview({ board }: { board: Board }) {
   const nodes = board.nodes
@@ -98,7 +99,10 @@ export function BoardLibrary({ boards, onOpen, onCreate, onRename, onDuplicate, 
     <div className="library">
       <header className="library-hero">
         <div className="library-title">
-          <span className="eyebrow">Workspace</span>
+          <span className="eyebrow brand-eyebrow">
+            <PixelLogo size={14} />
+            CodeCombine · Workspace
+          </span>
           <h1>Мои дашборды</h1>
           <p>Собери схему из блоков и связей. Потом выгрузи её текстом для ИИ.</p>
         </div>
@@ -197,7 +201,10 @@ export function BoardLibrary({ boards, onOpen, onCreate, onRename, onDuplicate, 
       )}
 
       <footer className="library-footer">
-        <span>CodeCombine</span>
+        <span className="footer-brand">
+          <PixelLogo size={12} />
+          CodeCombine
+        </span>
         <span>Локально в браузере</span>
         <span>2026</span>
       </footer>

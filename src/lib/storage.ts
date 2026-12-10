@@ -1,6 +1,23 @@
-import type { AppEdge, AppNode, Board, EdgeData, NodeData } from '../types'
+import type {
+  AppEdge,
+  AppNode,
+  Board,
+  CanvasAppearance,
+  CanvasTheme,
+  EdgeData,
+  FontFamily,
+  NodeData,
+  Stroke,
+} from '../types'
 
 const KEY = 'codecombine.boards.v1'
+
+const FONT_VALUES: FontFamily[] = ['sans', 'grotesk', 'mono', 'serif', 'pixel', 'display']
+const COLOR_PATTERN = /^(#[0-9a-f]{3,8}|rgba?\([^)]*\)|transparent)$/i
+
+function colorOrUndefined(value: unknown): string | undefined {
+  return typeof value === 'string' && COLOR_PATTERN.test(value.trim()) ? value.trim() : undefined
+}
 
 export function uid(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
@@ -41,6 +58,46 @@ export function saveBoards(boards: Board[]): void {
   }
 }
 
+const CANVAS_THEMES: CanvasTheme[] = ['graphite', 'dark-grid', 'light-grid', 'paper']
+
+function normalizeAppearance(input: unknown): CanvasAppearance | undefined {
+  if (!input || typeof input !== 'object') return undefined
+  const value = input as Partial<CanvasAppearance>
+  const theme = CANVAS_THEMES.includes(value.theme as CanvasTheme)
+    ? (value.theme as CanvasTheme)
+    : 'graphite'
+  const customBackground =
+    typeof value.customBackground === 'string' && value.customBackground.startsWith('data:image/')
+      ? value.customBackground
+      : undefined
+  return { theme, customBackground }
+}
+
+function normalizeStrokes(input: unknown): Stroke[] {
+  if (!Array.isArray(input)) return []
+  return input
+    .filter((stroke): stroke is Stroke => Boolean(stroke && typeof stroke === 'object'))
+    .map((stroke) => ({
+      id: typeof stroke.id === 'string' ? stroke.id : uid(),
+      points: Array.isArray(stroke.points)
+        ? stroke.points
+            .filter(
+              (point): point is { x: number; y: number } =>
+                Boolean(point && typeof point.x === 'number' && typeof point.y === 'number'),
+            )
+            .map((point) => ({ x: point.x, y: point.y }))
+        : [],
+      color: typeof stroke.color === 'string' ? stroke.color : '#f5f5f2',
+      width: typeof stroke.width === 'number' ? stroke.width : 3,
+      opacity: typeof stroke.opacity === 'number' ? stroke.opacity : 1,
+      blur: typeof stroke.blur === 'number' ? stroke.blur : 0,
+      brush: (stroke.brush === 'pencil' || stroke.brush === 'marker' || stroke.brush === 'brush'
+        ? stroke.brush
+        : 'pen') as Stroke['brush'],
+    }))
+    .filter((stroke) => stroke.points.length > 0)
+}
+
 export function normalizeBoard(input: unknown): Board | null {
   if (!input || typeof input !== 'object') return null
   const value = input as Partial<Board>
@@ -62,8 +119,31 @@ export function normalizeBoard(input: unknown): Board | null {
               shape: data.shape ?? 'rectangle',
               tone: data.tone ?? 'dark',
               fontSize: data.fontSize ?? 14,
-              fontFamily: data.fontFamily ?? 'sans',
+              fontFamily: FONT_VALUES.includes(data.fontFamily as FontFamily)
+                ? (data.fontFamily as FontFamily)
+                : 'sans',
               highlighted: Boolean(data.highlighted),
+              bold: Boolean(data.bold),
+              background: colorOrUndefined(data.background),
+              borderColor: colorOrUndefined(data.borderColor),
+              radius:
+                typeof data.radius === 'number'
+                  ? Math.min(999, Math.max(0, Math.round(data.radius)))
+                  : undefined,
+              hideTitle: Boolean(data.hideTitle),
+              excludeFromExport: Boolean(data.excludeFromExport),
+              kind: data.kind === 'heading' ? 'heading' : 'block',
+              audio:
+                data.audio &&
+                typeof data.audio === 'object' &&
+                typeof data.audio.data === 'string' &&
+                data.audio.data.startsWith('data:audio/')
+                  ? {
+                      data: data.audio.data,
+                      mime: typeof data.audio.mime === 'string' ? data.audio.mime : 'audio/webm',
+                      duration: typeof data.audio.duration === 'number' ? data.audio.duration : 0,
+                    }
+                  : undefined,
             },
           } as AppNode
         })
@@ -98,6 +178,8 @@ export function normalizeBoard(input: unknown): Board | null {
     updatedAt: typeof value.updatedAt === 'number' ? value.updatedAt : now,
     nodes,
     edges,
+    appearance: normalizeAppearance(value.appearance),
+    strokes: normalizeStrokes(value.strokes),
   }
 }
 
@@ -131,6 +213,17 @@ export function duplicateBoard(board: Board): Board {
       source: idMap.get(edge.source) ?? edge.source,
       target: idMap.get(edge.target) ?? edge.target,
       selected: false,
+    })),
+    appearance: board.appearance
+      ? {
+          ...board.appearance,
+          customBackground: board.appearance.customBackground,
+        }
+      : undefined,
+    strokes: board.strokes?.map((stroke) => ({
+      ...stroke,
+      id: uid(),
+      points: stroke.points.map((point) => ({ ...point })),
     })),
   }
 }

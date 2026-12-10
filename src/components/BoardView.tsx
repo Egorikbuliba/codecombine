@@ -12,18 +12,23 @@ import type {
   AppEdge,
   AppNode,
   Board,
+  CanvasAppearance,
   EdgeData,
   NodeData,
   Shape,
   Snapshot,
+  Stroke,
 } from '../types'
-import { EDGE_COLORS } from '../types'
+import { DEFAULT_APPEARANCE, EDGE_COLORS, SHAPE_SIZES } from '../types'
 import { absolutePosition, adoptIntoGroup, boundsOf, findFreeSpot, fitGroups, resolveCollisions } from '../lib/layout'
 import { uid } from '../lib/storage'
+import { useSound } from '../lib/sound'
 import { BoardCanvas } from './BoardCanvas'
 import { BoardContext, type BoardContextValue } from './BoardContext'
 import { ContextMenu, type MenuItem } from './ContextMenu'
+import type { BrushSettings } from './DrawLayer'
 import { ExportDialog } from './ExportDialog'
+import { FloatingToolbar } from './FloatingToolbar'
 import { Inspector } from './Inspector'
 import {
   ArrowLeftIcon,
@@ -81,6 +86,20 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
   const [connectFrom, setConnectFrom] = useState<string | null>(null)
   const [menu, setMenu] = useState<MenuState | null>(null)
   const [exportOpen, setExportOpen] = useState(false)
+  const [appearance, setAppearance] = useState<CanvasAppearance>(
+    () => board.appearance ?? DEFAULT_APPEARANCE,
+  )
+  const [strokes, setStrokes] = useState<Stroke[]>(() => board.strokes ?? [])
+  const [drawActive, setDrawActive] = useState(false)
+  const [headingMode, setHeadingMode] = useState(false)
+  const [brush, setBrush] = useState<BrushSettings>({
+    kind: 'pen',
+    color: '#f5f5f2',
+    width: 3,
+    opacity: 1,
+    blur: 0,
+  })
+  const { play } = useSound()
 
   const nodesRef = useRef(nodes)
   const edgesRef = useRef(edges)
@@ -151,9 +170,11 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
       ...boardRef.current,
       nodes: cleanNodes(nodesRef.current),
       edges: cleanEdges(edgesRef.current),
+      appearance,
+      strokes,
       updatedAt: Date.now(),
     })
-  }, [onChange])
+  }, [onChange, appearance, strokes])
 
   const saveRef = useRef(saveNow)
   saveRef.current = saveNow
@@ -165,7 +186,7 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
     }
     const timer = window.setTimeout(saveNow, 260)
     return () => window.clearTimeout(timer)
-  }, [nodes, edges, saveNow])
+  }, [nodes, edges, appearance, strokes, saveNow])
 
   useEffect(() => {
     return () => {
@@ -187,6 +208,8 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
       name,
       nodes: cleanNodes(nodesRef.current),
       edges: cleanEdges(edgesRef.current),
+      appearance,
+      strokes,
       updatedAt: Date.now(),
     })
   }
@@ -208,9 +231,9 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
   }, [])
 
   const addBlockAt = useCallback(
-    (position?: { x: number; y: number }) => {
+    (position?: { x: number; y: number }, shape: Shape = 'rectangle') => {
       record()
-      const size = { width: 240, height: 140 }
+      const size = SHAPE_SIZES[shape] ?? SHAPE_SIZES.rectangle
       const center = position ?? centerFlowPosition()
       const spot = findFreeSpot(
         nodesRef.current,
@@ -222,13 +245,15 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
         type: 'block',
         position: spot,
         data: {
-          title: 'Новый блок',
+          title: shape === 'circle' ? 'Круг' : 'Новый блок',
           text: '',
-          shape: 'rectangle',
+          shape,
           tone: 'dark',
           fontSize: 14,
           fontFamily: 'sans',
           highlighted: false,
+          bold: false,
+          kind: 'block',
         },
         style: { width: size.width, height: size.height },
         zIndex: 1,
@@ -246,8 +271,59 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
       setSelectedEdgeId(null)
       setEditingNodeId(node.id)
       setMenu(null)
+      play('create')
     },
-    [centerFlowPosition, record],
+    [centerFlowPosition, record, play],
+  )
+
+  const addHeadingAt = useCallback(
+    (position?: { x: number; y: number }) => {
+      record()
+      const size = { width: 360, height: 110 }
+      const center = position ?? centerFlowPosition()
+      const spot = findFreeSpot(
+        nodesRef.current,
+        { x: center.x - size.width / 2, y: center.y - size.height / 2 },
+        size,
+      )
+      const lightCanvas = appearance.theme === 'light-grid' || appearance.theme === 'paper'
+      const node: AppNode = {
+        id: uid(),
+        type: 'block',
+        position: spot,
+        data: {
+          title: 'Заголовок',
+          text: '',
+          shape: 'rectangle',
+          tone: lightCanvas ? 'light' : 'outline',
+          fontSize: 26,
+          fontFamily: 'grotesk',
+          highlighted: false,
+          bold: true,
+          kind: 'heading',
+          background: 'transparent',
+          borderColor: 'transparent',
+        },
+        style: { width: size.width, height: size.height },
+        zIndex: 1,
+      }
+      setNodes((previous) => {
+        const withNode = [
+          ...previous.map((item) => (item.selected ? { ...item, selected: false } : item)),
+          node,
+        ]
+        const adopted = adoptIntoGroup(withNode, node.id)
+        return fitGroups(resolveCollisions(adopted, 18, undefined, node.id))
+      })
+      setEdges((previous) => previous.map((edge) => ({ ...edge, selected: false })))
+      setSelectedNodeId(node.id)
+      setSelectedEdgeId(null)
+      setEditingNodeId(node.id)
+      setMenu(null)
+      setHeadingMode(false)
+      play('create')
+    },
+    [appearance.theme, centerFlowPosition, record, play],
   )
 
   const addConnection = useCallback(
@@ -274,8 +350,9 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
       setSelectedEdgeId(edge.id)
       setSelectedNodeId(null)
       setConnectFrom(null)
+      play('toggle')
     },
-    [record],
+    [record, play],
   )
 
   const updateNodeData = useCallback(
@@ -369,8 +446,9 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
       setSelectedNodeId(null)
       setSelectedEdgeId(null)
       setEditingNodeId(null)
+      play('delete')
     },
-    [record],
+    [record, play],
   )
 
   const deleteEdge = useCallback(
@@ -378,8 +456,9 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
       record()
       setEdges((previous) => previous.filter((edge) => edge.id !== id))
       setSelectedEdgeId(null)
+      play('delete')
     },
-    [record],
+    [record, play],
   )
 
   const duplicateNode = useCallback(
@@ -404,8 +483,9 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
       setEdges((previous) => previous.map((edge) => ({ ...edge, selected: false })))
       setSelectedNodeId(copy.id)
       setSelectedEdgeId(null)
+      play('create')
     },
-    [record],
+    [record, play],
   )
 
   const groupSelected = useCallback(() => {
@@ -552,22 +632,34 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
     setMenu({ kind: 'pane', x: event.clientX, y: event.clientY, flowX: point.x, flowY: point.y })
   }, [])
 
-  const handlePaneClick = useCallback(() => {
-    setMenu(null)
-    setConnectFrom(null)
-    setSelectedNodeId(null)
-    setSelectedEdgeId(null)
-    setNodes((previous) =>
-      previous.some((item) => item.selected)
-        ? previous.map((item) => ({ ...item, selected: false }))
-        : previous,
-    )
-    setEdges((previous) =>
-      previous.some((edge) => edge.selected)
-        ? previous.map((edge) => ({ ...edge, selected: false }))
-        : previous,
-    )
-  }, [])
+  const handlePaneClick = useCallback(
+    (event: React.MouseEvent) => {
+      if (headingMode) {
+        const point = flowRef.current?.screenToFlowPosition({
+          x: event.clientX,
+          y: event.clientY,
+        }) ?? { x: 0, y: 0 }
+        addHeadingAt(point)
+        return
+      }
+      if (drawActive) return
+      setMenu(null)
+      setConnectFrom(null)
+      setSelectedNodeId(null)
+      setSelectedEdgeId(null)
+      setNodes((previous) =>
+        previous.some((item) => item.selected)
+          ? previous.map((item) => ({ ...item, selected: false }))
+          : previous,
+      )
+      setEdges((previous) =>
+        previous.some((edge) => edge.selected)
+          ? previous.map((edge) => ({ ...edge, selected: false }))
+          : previous,
+      )
+    },
+    [addHeadingAt, drawActive, headingMode],
+  )
 
   const handleNodeClick = useCallback(
     (event: React.MouseEvent, node: AppNode) => {
@@ -631,6 +723,52 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
     setMenu(null)
   }, [])
 
+  const updateAppearance = useCallback((patch: Partial<CanvasAppearance>) => {
+    setAppearance((previous) => ({ ...previous, ...patch }))
+  }, [])
+
+  const commitStroke = useCallback((stroke: Stroke) => {
+    setStrokes((previous) => [...previous, stroke])
+  }, [])
+
+  const clearStrokes = useCallback(() => {
+    setStrokes([])
+    play('delete')
+  }, [play])
+
+  const toggleDraw = useCallback(() => {
+    setDrawActive((previous) => {
+      const next = !previous
+      if (next) {
+        setHeadingMode(false)
+        setMenu(null)
+        setConnectFrom(null)
+        setSelectedNodeId(null)
+        setEditingNodeId(null)
+      }
+      return next
+    })
+  }, [])
+
+  const toggleHeading = useCallback(() => {
+    setHeadingMode((previous) => {
+      const next = !previous
+      if (next) {
+        setDrawActive(false)
+        setMenu(null)
+        setConnectFrom(null)
+        setSelectedNodeId(null)
+        setEditingNodeId(null)
+      }
+      return next
+    })
+  }, [])
+
+  const exportBoard = useMemo(
+    () => ({ ...board, nodes, edges, appearance, strokes }),
+    [appearance, board, edges, nodes, strokes],
+  )
+
   const selectedNode = nodes.find((node) => node.id === selectedNodeId) ?? null
   const selectedEdge = edges.find((edge) => edge.id === selectedEdgeId) ?? null
   const selectedBlocks = nodes.filter(
@@ -675,6 +813,10 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
           label: 'Новый блок',
           hint: 'ПКМ',
           onClick: () => addBlockAt({ x: menu.flowX, y: menu.flowY }),
+        },
+        {
+          label: 'Заголовок',
+          onClick: () => addHeadingAt({ x: menu.flowX, y: menu.flowY }),
         },
       ]
       if (selectedBlocks.length >= 2) {
@@ -721,18 +863,25 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
         },
       },
       { label: 'Дублировать', onClick: () => duplicateNode(node.id) },
+      {
+        label: Boolean(node.data.excludeFromExport) ? 'Вернуть в экспорт' : 'Исключить из экспорта',
+        onClick: () =>
+          updateNodeData(node.id, { excludeFromExport: !Boolean(node.data.excludeFromExport) }),
+      },
       { label: 'Удалить', danger: true, onClick: () => deleteNode(node.id) },
     ]
   }, [
     menu,
     selectedBlocks.length,
     addBlockAt,
+    addHeadingAt,
     groupSelected,
     deleteEdge,
     deleteNode,
     ungroup,
     startConnect,
     duplicateNode,
+    updateNodeData,
     nodes,
   ])
 
@@ -754,7 +903,17 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
         redo()
         return
       }
-      if (event.key === 'Delete' || event.key === 'Backspace') {
+      if (!event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'd') {
+        event.preventDefault()
+        toggleDraw()
+        return
+      }
+      if (!event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 't') {
+        event.preventDefault()
+        toggleHeading()
+        return
+      }
+      if ((event.key === 'Delete' || event.key === 'Backspace') && !drawActive && !headingMode) {
         if (selectedNodeId) {
           event.preventDefault()
           deleteNode(selectedNodeId)
@@ -764,6 +923,8 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
         }
       }
       if (event.key === 'Escape') {
+        setDrawActive(false)
+        setHeadingMode(false)
         setConnectFrom(null)
         setMenu(null)
         setSelectedNodeId(null)
@@ -780,14 +941,25 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
             : previous,
         )
       }
-      if (event.key === 'Enter' && selectedNodeId) {
+      if (event.key === 'Enter' && selectedNodeId && !drawActive && !headingMode) {
         const node = nodesRef.current.find((item) => item.id === selectedNodeId)
         if (node && node.type !== 'group') setEditingNodeId(selectedNodeId)
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [selectedNodeId, selectedEdgeId, undo, redo, deleteNode, deleteEdge])
+  }, [
+    selectedNodeId,
+    selectedEdgeId,
+    undo,
+    redo,
+    deleteNode,
+    deleteEdge,
+    drawActive,
+    headingMode,
+    toggleDraw,
+    toggleHeading,
+  ])
 
   return (
     <div className="board-view">
@@ -865,6 +1037,13 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
           <BoardCanvas
             nodes={nodes}
             edges={edges}
+            appearance={appearance}
+            strokes={strokes}
+            drawActive={drawActive}
+            brush={brush}
+            headingMode={headingMode}
+            onStroke={commitStroke}
+            onDrawStart={() => play('draw')}
             onNodesChange={handleNodesChange}
             onEdgesChange={handleEdgesChange}
             onConnect={(connection: Connection) => {
@@ -915,10 +1094,34 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
         </div>
       ) : null}
 
+      {headingMode ? (
+        <div className="connect-banner mode-banner">
+          <span className="status-dot" aria-hidden="true" />
+          Клик по полю, чтобы поставить заголовок
+          <button type="button" onClick={() => setHeadingMode(false)}>
+            Esc
+          </button>
+        </div>
+      ) : null}
+
+      <FloatingToolbar
+        onAddBlock={(shape) => addBlockAt(undefined, shape)}
+        onToggleHeading={toggleHeading}
+        headingMode={headingMode}
+        drawActive={drawActive}
+        onToggleDraw={toggleDraw}
+        brush={brush}
+        onBrushChange={(patch) => setBrush((previous) => ({ ...previous, ...patch }))}
+        appearance={appearance}
+        onAppearanceChange={updateAppearance}
+        onClearStrokes={clearStrokes}
+        strokesCount={strokes.length}
+      />
+
       {menu ? <ContextMenu x={menu.x} y={menu.y} items={menuItems} onClose={() => setMenu(null)} /> : null}
 
       {exportOpen ? (
-        <ExportDialog board={board} nodes={nodes} edges={edges} onClose={() => setExportOpen(false)} />
+        <ExportDialog board={exportBoard} nodes={nodes} edges={edges} onClose={() => setExportOpen(false)} />
       ) : null}
     </div>
   )

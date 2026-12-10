@@ -1,6 +1,8 @@
+import { useRef } from 'react'
 import type { AppEdge, AppNode, EdgeData, FontFamily, NodeData, Shape, Tone } from '../types'
-import { EDGE_COLORS, FONTS, SHAPES, TONES } from '../types'
-import { CircleIcon, DiamondIcon, SquareIcon, TriangleIcon, XIcon } from './Icons'
+import { BLOCK_COLORS, EDGE_COLORS, FONTS, SHAPES, TONES } from '../types'
+import { CircleIcon, DiamondIcon, EyeIcon, EyeOffIcon, LinkIcon, SquareIcon, TriangleIcon, XIcon } from './Icons'
+import { VoiceNotePlayer } from './VoiceNotePlayer'
 
 interface InspectorProps {
   node: AppNode | null
@@ -14,11 +16,60 @@ interface InspectorProps {
   onClose: () => void
 }
 
+const SYMBOLS = [
+  '→', '←', '↑', '↓', '◆', '◇', '●', '○', '■', '□', '★', '☆',
+  '✓', '✕', '!', '?', '⚡', '🔥', '💡', '📌', '📎', '⚠', '✅', '❌',
+  '🧠', '🚀', '📈', '📉', '🎯', '🕒', '🔗', '🔒', '💬', '📝', '📊', '🧩',
+  '⚙', '☕', '⚑', '※', '∞', '≈', '±', '×', '÷', '↔', '⇄', '⟶',
+]
+
 function ShapeIcon({ shape }: { shape: Shape }) {
   if (shape === 'circle') return <CircleIcon size={15} />
   if (shape === 'diamond') return <DiamondIcon size={15} />
   if (shape === 'triangle') return <TriangleIcon size={15} />
   return <SquareIcon size={15} />
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="inspector-section">
+      <div className="inspector-section-title">
+        <span>{title}</span>
+      </div>
+      <div className="inspector-section-body">{children}</div>
+    </section>
+  )
+}
+
+function ColorField({
+  label,
+  value,
+  fallback,
+  onChange,
+  onReset,
+}: {
+  label: string
+  value?: string
+  fallback: string
+  onChange: (value: string) => void
+  onReset: () => void
+}) {
+  const safeValue = value && /^#[0-9a-f]{6}$/i.test(value) ? value : fallback
+  return (
+    <div className="color-field">
+      <span>{label}</span>
+      <input
+        type="color"
+        value={safeValue}
+        onChange={(event) => onChange(event.target.value)}
+        aria-label={label}
+      />
+      <span className="color-field-value">{value ?? 'по теме'}</span>
+      <button type="button" className="mini-reset" onClick={onReset} aria-label={`Сбросить ${label}`}>
+        <XIcon size={11} />
+      </button>
+    </div>
+  )
 }
 
 export function Inspector({
@@ -32,7 +83,42 @@ export function Inspector({
   onDeleteEdge,
   onClose,
 }: InspectorProps) {
+  const textRef = useRef<HTMLTextAreaElement | null>(null)
+  const titleRef = useRef<HTMLInputElement | null>(null)
+
   if (!node && !edge) return null
+
+  const insertSnippet = (snippet: string, target: 'text' | 'title' = 'text') => {
+    if (!node) return
+    const field = target === 'text' ? textRef.current : titleRef.current
+    const current = String(target === 'text' ? node.data.text ?? '' : node.data.title ?? '')
+    const start = field?.selectionStart ?? current.length
+    const end = field?.selectionEnd ?? current.length
+    const next = `${current.slice(0, start)}${snippet}${current.slice(end)}`
+    onUpdateNode(node.id, target === 'text' ? { text: next } : { title: next })
+    window.requestAnimationFrame(() => {
+      if (!field) return
+      field.focus()
+      const cursor = start + snippet.length
+      field.setSelectionRange(cursor, cursor)
+    })
+  }
+
+  const insertLink = () => {
+    if (!node) return
+    const field = textRef.current
+    const current = String(node.data.text ?? '')
+    const start = field?.selectionStart ?? current.length
+    const end = field?.selectionEnd ?? current.length
+    const label = current.slice(start, end) || 'ссылка'
+    const answer = window.prompt('Адрес ссылки', 'https://')
+    if (!answer) return
+    const trimmed = answer.trim()
+    const safe = /^(https?:\/\/|mailto:)/i.test(trimmed)
+      ? trimmed
+      : `https://${trimmed.replace(/^\/+/, '')}`
+    insertSnippet(`[${label}](${safe})`)
+  }
 
   return (
     <aside className="inspector" aria-label="Настройки">
@@ -48,16 +134,15 @@ export function Inspector({
 
       {node ? (
         <div className="inspector-body">
-          <label className="field">
-            <span>Название</span>
-            <input
-              value={String(node.data.title ?? '')}
-              onChange={(event) => onUpdateNode(node.id, { title: event.target.value })}
-            />
-          </label>
-
           {node.type === 'group' ? (
             <>
+              <label className="field">
+                <span>Название группы</span>
+                <input
+                  value={String(node.data.title ?? '')}
+                  onChange={(event) => onUpdateNode(node.id, { title: event.target.value })}
+                />
+              </label>
               <p className="hint">Группа двигается вместе с блоками внутри.</p>
               <button type="button" className="button button-ghost" onClick={() => onUngroup(node.id)}>
                 Разгруппировать
@@ -68,17 +153,90 @@ export function Inspector({
             </>
           ) : (
             <>
-              <label className="field">
-                <span>Текст</span>
-                <textarea
-                  rows={5}
-                  value={String(node.data.text ?? '')}
-                  onChange={(event) => onUpdateNode(node.id, { text: event.target.value })}
-                />
-              </label>
+              <Section title="Контент">
+                <label className="field">
+                  <span>Заголовок</span>
+                  <input
+                    ref={titleRef}
+                    value={String(node.data.title ?? '')}
+                    onChange={(event) => onUpdateNode(node.id, { title: event.target.value })}
+                  />
+                </label>
+                <label className="field">
+                  <span>Текст</span>
+                  <textarea
+                    ref={textRef}
+                    rows={5}
+                    value={String(node.data.text ?? '')}
+                    onChange={(event) => onUpdateNode(node.id, { text: event.target.value })}
+                  />
+                </label>
+                <div className="text-tools">
+                  <button type="button" className="chip-button" onClick={insertLink}>
+                    <LinkIcon size={13} />
+                    Ссылка в тексте
+                  </button>
+                  <span className="hint hint-inline">Выдели слово и нажми, чтобы вставить ссылку.</span>
+                </div>
+                <details className="symbols-box">
+                  <summary>Символы и эмодзи</summary>
+                  <div className="symbols-grid">
+                    {SYMBOLS.map((symbol) => (
+                      <button
+                        key={symbol}
+                        type="button"
+                        className="symbol-button"
+                        onClick={() => insertSnippet(symbol)}
+                        title={`Вставить ${symbol}`}
+                      >
+                        {symbol}
+                      </button>
+                    ))}
+                  </div>
+                </details>
+              </Section>
 
-              <div className="field">
-                <span>Форма</span>
+              <Section title="Типографика">
+                <div className="field-row">
+                  <label className="field">
+                    <span>Шрифт</span>
+                    <select
+                      value={node.data.fontFamily ?? 'sans'}
+                      onChange={(event) =>
+                        onUpdateNode(node.id, { fontFamily: event.target.value as FontFamily })
+                      }
+                    >
+                      {FONTS.map((font) => (
+                        <option key={font.value} value={font.value}>
+                          {font.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="field">
+                    <span>Размер</span>
+                    <input
+                      type="number"
+                      min={9}
+                      max={72}
+                      value={node.data.fontSize ?? 14}
+                      onChange={(event) =>
+                        onUpdateNode(node.id, { fontSize: Number(event.target.value) || 14 })
+                      }
+                    />
+                  </label>
+                </div>
+                <label className="toggle">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(node.data.bold)}
+                    onChange={(event) => onUpdateNode(node.id, { bold: event.target.checked })}
+                  />
+                  <span>Жирный текст</span>
+                </label>
+              </Section>
+
+              <Section title="Форма и заливка">
                 <div className="shape-grid">
                   {SHAPES.map((shape) => (
                     <button
@@ -93,10 +251,6 @@ export function Inspector({
                     </button>
                   ))}
                 </div>
-              </div>
-
-              <div className="field">
-                <span>Заливка</span>
                 <div className="segmented">
                   {TONES.map((tone) => (
                     <button
@@ -109,46 +263,102 @@ export function Inspector({
                     </button>
                   ))}
                 </div>
-              </div>
-
-              <div className="field-row">
-                <label className="field">
-                  <span>Шрифт</span>
-                  <select
-                    value={node.data.fontFamily ?? 'sans'}
-                    onChange={(event) =>
-                      onUpdateNode(node.id, { fontFamily: event.target.value as FontFamily })
-                    }
-                  >
-                    {FONTS.map((font) => (
-                      <option key={font.value} value={font.value}>
-                        {font.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="field">
-                  <span>Размер</span>
+                <div className="swatch-row">
+                  {BLOCK_COLORS.map((color) => (
+                    <button
+                      key={color}
+                      type="button"
+                      className={`swatch ${node.data.background === color ? 'is-active' : ''}`}
+                      style={{ background: color }}
+                      onClick={() => onUpdateNode(node.id, { background: color })}
+                      aria-label={`Заливка ${color}`}
+                    />
+                  ))}
+                </div>
+                <ColorField
+                  label="Свой фон"
+                  value={node.data.background}
+                  fallback="#0f0f13"
+                  onChange={(background) => onUpdateNode(node.id, { background })}
+                  onReset={() => onUpdateNode(node.id, { background: undefined })}
+                />
+                <ColorField
+                  label="Обводка"
+                  value={node.data.borderColor}
+                  fallback="#2b2b31"
+                  onChange={(borderColor) => onUpdateNode(node.id, { borderColor })}
+                  onReset={() => onUpdateNode(node.id, { borderColor: undefined })}
+                />
+                <label className="range-field">
+                  <span>Скругление</span>
                   <input
-                    type="number"
-                    min={10}
-                    max={40}
-                    value={node.data.fontSize ?? 14}
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={Math.min(node.data.radius ?? 0, 100)}
+                    onChange={(event) => onUpdateNode(node.id, { radius: Number(event.target.value) })}
+                  />
+                  <b>
+                    {node.data.radius === undefined
+                      ? '0'
+                      : node.data.radius >= 100
+                        ? 'макс'
+                        : `${node.data.radius}px`}
+                  </b>
+                </label>
+                <button
+                  type="button"
+                  className="chip-button"
+                  onClick={() => onUpdateNode(node.id, { radius: undefined })}
+                >
+                  Вернуть прямые углы
+                </button>
+                <label className="toggle">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(node.data.hideTitle)}
+                    onChange={(event) => onUpdateNode(node.id, { hideTitle: event.target.checked })}
+                  />
+                  <span>Скрыть заголовок блока</span>
+                </label>
+                <label className="toggle">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(node.data.highlighted)}
+                    onChange={(event) => onUpdateNode(node.id, { highlighted: event.target.checked })}
+                  />
+                  <span>Инвертировать блок</span>
+                </label>
+              </Section>
+
+              <Section title="Экспорт">
+                <label className="toggle">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(node.data.excludeFromExport)}
                     onChange={(event) =>
-                      onUpdateNode(node.id, { fontSize: Number(event.target.value) || 14 })
+                      onUpdateNode(node.id, { excludeFromExport: event.target.checked })
                     }
                   />
+                  <span className="toggle-with-icon">
+                    {node.data.excludeFromExport ? <EyeOffIcon size={14} /> : <EyeIcon size={14} />}
+                    {node.data.excludeFromExport ? 'Исключён из экспорта' : 'Попадёт в экспорт'}
+                  </span>
                 </label>
-              </div>
+                <p className="hint">Скрытые блоки остаются на доске, но не попадают в текст и Mermaid.</p>
+              </Section>
 
-              <label className="toggle">
-                <input
-                  type="checkbox"
-                  checked={Boolean(node.data.highlighted)}
-                  onChange={(event) => onUpdateNode(node.id, { highlighted: event.target.checked })}
-                />
-                <span>Выделить блок</span>
-              </label>
+              <Section title="Голос">
+                {node.data.audio ? (
+                  <VoiceNotePlayer
+                    audio={node.data.audio}
+                    onDelete={() => onUpdateNode(node.id, { audio: undefined })}
+                  />
+                ) : (
+                  <p className="hint">Наведи на блок и нажми микрофон, чтобы записать заметку прямо в карточку.</p>
+                )}
+              </Section>
 
               <div className="inspector-actions">
                 <button type="button" className="button button-ghost" onClick={() => onDuplicateNode(node.id)}>

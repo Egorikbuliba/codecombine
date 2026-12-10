@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import type { Board } from '../types'
 import { blockCountLabel, formatDate } from '../lib/format'
 import { GridIcon, PlusIcon, SearchIcon, UploadIcon, XIcon } from './Icons'
+import { PixelLogo } from './PixelLogo'
 
 interface SidebarProps {
   boards: Board[]
@@ -43,10 +44,7 @@ export function Sidebar({
       <aside className={`sidebar ${open ? 'is-open' : ''}`}>
         <div className="sidebar-brand">
           <div className="brand-lockup">
-            <span className="brand-mark" aria-hidden="true">
-              <i />
-              <i />
-            </span>
+            <PixelLogo size={34} className="brand-pixel" />
             <span className="brand-word">
               CODE
               <br />

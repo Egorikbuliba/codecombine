@@ -5,6 +5,8 @@ import { ConfirmDialog, NameDialog } from './components/Dialogs'
 import { BoardLibrary } from './components/BoardLibrary'
 import { BoardView } from './components/BoardView'
 import { MenuIcon } from './components/Icons'
+import { PixelLogo } from './components/PixelLogo'
+import { Preloader } from './components/Preloader'
 import { Sidebar } from './components/Sidebar'
 import { WaterBackground } from './components/WaterBackground'
 
@@ -16,6 +18,7 @@ export default function App() {
   const [renameTarget, setRenameTarget] = useState<Board | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<Board | null>(null)
   const [toast, setToast] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     saveBoards(boards)
@@ -88,6 +91,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      {loading ? <Preloader onDone={() => setLoading(false)} /> : null}
       <WaterBackground active={Boolean(activeBoard)} />
 
       <Sidebar
@@ -117,6 +121,7 @@ export default function App() {
             <MenuIcon size={18} />
           </button>
           <span>CODECOMBINE</span>
+          <PixelLogo size={16} className="mobile-logo" />
         </div>
         ) : null}
 
