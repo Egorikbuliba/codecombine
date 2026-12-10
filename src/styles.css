@@ -661,6 +661,13 @@ button:disabled {
   transform: none;
 }
 
+@media (hover: none) {
+  .board-card-actions {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 .library-empty {
   margin: 28px 0 48px;
   padding: 44px 32px;
@@ -1222,6 +1229,56 @@ button:disabled {
 
 .react-flow__edge-text {
   fill: #e8e8e5;
+}
+
+.react-flow__edgelabel-renderer {
+  z-index: 3;
+}
+
+.edge-label {
+  position: absolute;
+  padding: 3px 6px;
+  border-radius: 2px;
+  background: #0a0a0a;
+  color: #e8e8e5;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.edge-branch {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  padding: 0;
+  border: 1px solid #6f6f6a;
+  border-radius: 50%;
+  background: #050505;
+  cursor: crosshair;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease, background 120ms ease, border-color 120ms ease;
+}
+
+.edge-branch.is-visible {
+  opacity: 1;
+  pointer-events: all;
+}
+
+.edge-branch-line {
+  stroke: #a3a3a3;
+  stroke-width: 1.2;
+  stroke-dasharray: 4 4;
+  pointer-events: none;
+}
+
+.edge-branch:hover,
+.edge-branch:focus-visible {
+  background: var(--white);
+  border-color: var(--white);
+  outline: none;
 }
 
 /* Inspector */
@@ -1871,13 +1928,6 @@ button:disabled {
 
   .block-node {
     padding: 12px;
-  }
-}
-
-@media (hover: none) {
-  .board-card-actions {
-    opacity: 1;
-    transform: none;
   }
 }
 

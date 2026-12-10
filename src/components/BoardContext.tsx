@@ -7,6 +7,7 @@ export interface BoardContextValue {
   setEditingNodeId: (id: string | null) => void
   connectFrom: string | null
   startConnect: (id: string) => void
+  branchConnect: (source: string, target: string) => void
   openNodeMenu: (event: React.MouseEvent, id: string) => void
   openEdgeMenu: (event: React.MouseEvent, id: string) => void
 }

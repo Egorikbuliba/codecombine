@@ -265,18 +265,10 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
         id: uid(),
         source,
         target,
-        type: 'smoothstep',
+        type: 'floating',
         data: { color, label: '' },
         style: { stroke: color, strokeWidth: 1.4 },
         markerEnd: { type: MarkerType.ArrowClosed, color, width: 18, height: 18 },
-        labelStyle: {
-          fill: '#e8e8e5',
-          fontSize: 11,
-          fontFamily: '"JetBrains Mono", monospace',
-        },
-        labelBgStyle: { fill: '#0a0a0a' },
-        labelBgPadding: [6, 3] as [number, number],
-        labelBgBorderRadius: 2,
       }
       setEdges((previous) => [...previous, edge])
       setSelectedEdgeId(edge.id)
@@ -654,6 +646,7 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
       setEditingNodeId,
       connectFrom,
       startConnect,
+      branchConnect: addConnection,
       openNodeMenu: (event, id) => {
         const node = nodesRef.current.find((item) => item.id === id)
         if (node) handleNodeContextMenu(event, node)
@@ -668,6 +661,7 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
       editingNodeId,
       connectFrom,
       startConnect,
+      addConnection,
       handleNodeContextMenu,
       handleEdgeContextMenu,
     ],

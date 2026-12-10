@@ -12,11 +12,17 @@ import {
 } from '@xyflow/react'
 import type { AppEdge, AppNode } from '../types'
 import { BlockNode } from './BlockNode'
+import { FloatingEdge } from './FloatingEdge'
 import { GroupNode } from './GroupNode'
 
 const nodeTypes = {
   block: BlockNode,
   group: GroupNode,
+}
+
+const edgeTypes = {
+  floating: FloatingEdge,
+  smoothstep: FloatingEdge,
 }
 
 interface BoardCanvasProps {
@@ -64,6 +70,7 @@ export function BoardCanvas({
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
@@ -89,7 +96,7 @@ export function BoardCanvas({
         zoomOnDoubleClick={false}
         proOptions={{ hideAttribution: true }}
         defaultEdgeOptions={{
-          type: 'smoothstep',
+          type: 'floating',
           style: { stroke: '#686868', strokeWidth: 1.4 },
         }}
       >

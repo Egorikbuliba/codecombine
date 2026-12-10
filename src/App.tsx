@@ -13,6 +13,7 @@ export default function App() {
   const [activeId, setActiveId] = useState<string | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
+  const [renameTarget, setRenameTarget] = useState<Board | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<Board | null>(null)
   const [toast, setToast] = useState<string | null>(null)
 
@@ -46,6 +47,15 @@ export default function App() {
     const copy = duplicateBoard(source)
     setBoards((previous) => [copy, ...previous])
     setToast('Копия добавлена')
+  }
+
+  const handleRename = (bid: string, name: string) => {
+    setBoards((previous) =>
+      previous.map((board) =>
+        board.id === bid ? { ...board, name, updatedAt: Date.now() } : board,
+      ),
+    )
+    setToast('Название изменено')
   }
 
   const handleDelete = (id: string) => {
@@ -123,6 +133,10 @@ export default function App() {
             boards={boards}
             onOpen={(id) => setActiveId(id)}
             onCreate={() => setCreateOpen(true)}
+            onRename={(id) => {
+              const target = boards.find((board) => board.id === id) ?? null
+              setRenameTarget(target)
+            }}
             onDuplicate={handleDuplicate}
             onDelete={(id) => {
               const target = boards.find((board) => board.id === id) ?? null
@@ -140,6 +154,17 @@ export default function App() {
           confirmLabel="Создать"
           onConfirm={handleCreate}
           onClose={() => setCreateOpen(false)}
+        />
+      ) : null}
+
+      {renameTarget ? (
+        <NameDialog
+          title="Переименовать дашборд"
+          label="Название"
+          initialValue={renameTarget.name}
+          confirmLabel="Сохранить"
+          onConfirm={(name) => handleRename(renameTarget.id, name)}
+          onClose={() => setRenameTarget(null)}
         />
       ) : null}
 

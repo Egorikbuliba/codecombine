@@ -1,7 +1,7 @@
 import type { Board } from '../types'
 import { absolutePosition, boundsOf, nodeHeight, nodeWidth } from '../lib/layout'
 import { blockCountLabel, formatDate } from '../lib/format'
-import { CopyIcon, PlusIcon, TrashIcon } from './Icons'
+import { CopyIcon, PenIcon, PlusIcon, TrashIcon } from './Icons'
 
 function MiniPreview({ board }: { board: Board }) {
   const nodes = board.nodes
@@ -81,11 +81,12 @@ interface BoardLibraryProps {
   boards: Board[]
   onOpen: (id: string) => void
   onCreate: () => void
+  onRename: (id: string) => void
   onDuplicate: (id: string) => void
   onDelete: (id: string) => void
 }
 
-export function BoardLibrary({ boards, onOpen, onCreate, onDuplicate, onDelete }: BoardLibraryProps) {
+export function BoardLibrary({ boards, onOpen, onCreate, onRename, onDuplicate, onDelete }: BoardLibraryProps) {
   const sorted = boards.slice().sort((a, b) => b.updatedAt - a.updatedAt)
   const totalBlocks = boards.reduce(
     (sum, board) => sum + board.nodes.filter((node) => node.type !== 'group').length,
@@ -162,6 +163,15 @@ export function BoardLibrary({ boards, onOpen, onCreate, onDuplicate, onDelete }
                 </div>
               </button>
               <div className="board-card-actions">
+                <button
+                  type="button"
+                  className="icon-button"
+                  title="Переименовать"
+                  aria-label={`Переименовать ${board.name}`}
+                  onClick={() => onRename(board.id)}
+                >
+                  <PenIcon size={15} />
+                </button>
                 <button
                   type="button"
                   className="icon-button"

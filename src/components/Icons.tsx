@@ -62,6 +62,15 @@ export function TrashIcon(props: IconProps) {
   )
 }
 
+export function PenIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <path d="M4 20l4.5-1 10-10a2.1 2.1 0 0 0-3-3l-10 10L4 20Z" />
+      <path d="M13.5 7.5l3 3" />
+    </Base>
+  )
+}
+
 export function XIcon(props: IconProps) {
   return (
     <Base {...props}>
