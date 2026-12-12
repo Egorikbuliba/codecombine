@@ -91,7 +91,7 @@ button:disabled {
   background: var(--bg);
 }
 
-.water-background {
+.pixel-background {
   position: fixed;
   inset: 0;
   z-index: 0;
