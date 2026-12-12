@@ -7,10 +7,16 @@ export type BlockKind = 'block' | 'heading'
 export type CanvasTheme = 'graphite' | 'dark-grid' | 'light-grid' | 'paper'
 export type BrushKind = 'pencil' | 'pen' | 'marker' | 'brush'
 
-export interface AudioNote {
+export interface AudioPart {
   data: string
   mime: string
   duration: number
+}
+
+export interface AudioNote {
+  id: string
+  createdAt: number
+  parts: AudioPart[]
 }
 
 export interface NodeData extends Record<string, unknown> {
@@ -27,7 +33,7 @@ export interface NodeData extends Record<string, unknown> {
   radius?: number
   hideTitle?: boolean
   excludeFromExport?: boolean
-  audio?: AudioNote
+  audioNotes?: AudioNote[]
   kind?: BlockKind
 }
 

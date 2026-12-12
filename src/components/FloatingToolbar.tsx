@@ -6,6 +6,7 @@ import type { BrushSettings } from './DrawLayer'
 import {
   BrushIcon,
   ChevronUpIcon,
+  ConnectorIcon,
   PaletteIcon,
   PlusIcon,
   TextIcon,
@@ -18,6 +19,8 @@ interface FloatingToolbarProps {
   onAddBlock: (shape?: Shape) => void
   onToggleHeading: () => void
   headingMode: boolean
+  connectTool: boolean
+  onToggleConnect: () => void
   drawActive: boolean
   onToggleDraw: () => void
   brush: BrushSettings
@@ -34,6 +37,8 @@ export function FloatingToolbar({
   onAddBlock,
   onToggleHeading,
   headingMode,
+  connectTool,
+  onToggleConnect,
   drawActive,
   onToggleDraw,
   brush,
@@ -65,8 +70,8 @@ export function FloatingToolbar({
   }, [panel])
 
   useEffect(() => {
-    if (drawActive || headingMode) setPanel(null)
-  }, [drawActive, headingMode])
+    if (drawActive || headingMode || connectTool) setPanel(null)
+  }, [drawActive, headingMode, connectTool])
 
   const togglePanel = (next: Exclude<Panel, null>) => {
     if (drawActive) onToggleDraw()
@@ -283,6 +288,20 @@ export function FloatingToolbar({
         >
           <TextIcon size={16} />
           <span>Текст</span>
+        </button>
+
+        <button
+          type="button"
+          className={`tool-button ${connectTool ? 'is-active' : ''}`}
+          onClick={() => {
+            setPanel(null)
+            onToggleConnect()
+          }}
+          title="Связь: клик по первому блоку, затем по второму (C или L)"
+          aria-pressed={connectTool}
+        >
+          <ConnectorIcon size={16} />
+          <span>Связь</span>
         </button>
 
         <button

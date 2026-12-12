@@ -2,7 +2,7 @@ import { useRef } from 'react'
 import type { AppEdge, AppNode, EdgeData, FontFamily, NodeData, Shape, Tone } from '../types'
 import { BLOCK_COLORS, EDGE_COLORS, FONTS, SHAPES, TONES } from '../types'
 import { CircleIcon, DiamondIcon, EyeIcon, EyeOffIcon, LinkIcon, SquareIcon, TriangleIcon, XIcon } from './Icons'
-import { VoiceNotePlayer } from './VoiceNotePlayer'
+import { VoiceNotesPanel } from './VoiceNotesPanel'
 
 interface InspectorProps {
   node: AppNode | null
@@ -350,14 +350,10 @@ export function Inspector({
               </Section>
 
               <Section title="Голос">
-                {node.data.audio ? (
-                  <VoiceNotePlayer
-                    audio={node.data.audio}
-                    onDelete={() => onUpdateNode(node.id, { audio: undefined })}
-                  />
-                ) : (
-                  <p className="hint">Наведи на блок и нажми микрофон, чтобы записать заметку прямо в карточку.</p>
-                )}
+                <VoiceNotesPanel
+                  notes={node.data.audioNotes ?? []}
+                  onChange={(audioNotes) => onUpdateNode(node.id, { audioNotes })}
+                />
               </Section>
 
               <div className="inspector-actions">

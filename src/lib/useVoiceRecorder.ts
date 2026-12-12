@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { AudioNote } from '../types'
+import type { AudioPart } from '../types'
 
 const MAX_SECONDS = 60
 
-export function useVoiceRecorder(onRecorded: (note: AudioNote) => void) {
+export function useVoiceRecorder(onRecorded: (part: AudioPart) => void) {
   const [recording, setRecording] = useState(false)
   const [seconds, setSeconds] = useState(0)
   const [error, setError] = useState<string | null>(null)

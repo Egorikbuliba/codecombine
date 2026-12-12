@@ -24,12 +24,13 @@ import { absolutePosition, adoptIntoGroup, boundsOf, findFreeSpot, fitGroups, re
 import { uid } from '../lib/storage'
 import { useSound } from '../lib/sound'
 import { BoardCanvas } from './BoardCanvas'
-import { BoardContext, type BoardContextValue } from './BoardContext'
+import { BoardContext, type BoardContextValue, type TextField } from './BoardContext'
 import { ContextMenu, type MenuItem } from './ContextMenu'
 import type { BrushSettings } from './DrawLayer'
 import { ExportDialog } from './ExportDialog'
 import { FloatingToolbar } from './FloatingToolbar'
 import { Inspector } from './Inspector'
+import { TextFormatMenu, type TextFormatAction } from './TextFormatMenu'
 import {
   ArrowLeftIcon,
   DownloadIcon,
@@ -44,6 +45,16 @@ type MenuState =
   | { kind: 'pane'; x: number; y: number; flowX: number; flowY: number }
   | { kind: 'node'; x: number; y: number; id: string }
   | { kind: 'edge'; x: number; y: number; id: string }
+
+type TextMenuState = {
+  x: number
+  y: number
+  nodeId: string
+  field: TextField
+  start: number
+  end: number
+  text: string
+}
 
 interface BoardViewProps {
   board: Board
@@ -84,7 +95,9 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null)
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null)
   const [connectFrom, setConnectFrom] = useState<string | null>(null)
+  const [connectTool, setConnectTool] = useState(false)
   const [menu, setMenu] = useState<MenuState | null>(null)
+  const [textMenu, setTextMenu] = useState<TextMenuState | null>(null)
   const [exportOpen, setExportOpen] = useState(false)
   const [appearance, setAppearance] = useState<CanvasAppearance>(
     () => board.appearance ?? DEFAULT_APPEARANCE,
@@ -109,6 +122,7 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
   const lastTextRecord = useRef(0)
   const historyRef = useRef<{ past: Snapshot[]; future: Snapshot[] }>({ past: [], future: [] })
   const draggedNodeRef = useRef<string | null>(null)
+  const resizingRef = useRef(false)
   const [, bumpHistory] = useReducer((value: number) => value + 1, 0)
 
   nodesRef.current = nodes
@@ -132,6 +146,9 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
       lastTextRecord.current = Date.now()
     }
   }, [record])
+
+  const recordRef = useRef(record)
+  recordRef.current = record
 
   const undo = useCallback(() => {
     const history = historyRef.current
@@ -355,6 +372,13 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
     [record, play],
   )
 
+  const startConnect = useCallback((id: string) => {
+    setConnectFrom(id)
+    setSelectedNodeId(null)
+    setSelectedEdgeId(null)
+    setMenu(null)
+  }, [])
+
   const updateNodeData = useCallback(
     (id: string, patch: Partial<NodeData>) => {
       if (patch.title !== undefined || patch.text !== undefined) {
@@ -393,6 +417,101 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
       })
     },
     [record, recordText],
+  )
+
+  const openTextMenu = useCallback(
+    (event: React.MouseEvent, id: string, field: TextField, start: number, end: number, text: string) => {
+      event.preventDefault()
+      event.stopPropagation()
+      setMenu(null)
+      setSelectedNodeId(id)
+      setSelectedEdgeId(null)
+      setNodes((previous) =>
+        previous.map((item) => ({ ...item, selected: item.id === id })),
+      )
+      setTextMenu({ x: event.clientX, y: event.clientY, nodeId: id, field, start, end, text })
+    },
+    [],
+  )
+
+  const applyTextFormat = useCallback(
+    (action: TextFormatAction, value?: string) => {
+      const state = textMenu
+      if (!state) return
+      const node = nodesRef.current.find((item) => item.id === state.nodeId)
+      if (!node) return
+      const raw = String(state.field === 'title' ? node.data.title ?? '' : node.data.text ?? '')
+      let start = Math.min(state.start, raw.length)
+      let end = Math.min(state.end, raw.length)
+      if (end <= start || raw.slice(start, end) !== state.text) {
+        const found = state.text ? raw.indexOf(state.text) : -1
+        if (found < 0) return
+        start = found
+        end = found + state.text.length
+      }
+      if (end <= start) return
+
+      let open = ''
+      let close = ''
+      if (action === 'bold') {
+        open = '**'
+        close = '**'
+      } else if (action === 'italic') {
+        open = '*'
+        close = '*'
+      } else if (action === 'underline') {
+        open = '__'
+        close = '__'
+      } else if (action === 'color' && value) {
+        open = `{c:${value}}`
+        close = '{/c}'
+      } else if (action === 'font' && value) {
+        open = `{f:${value}}`
+        close = '{/f}'
+      } else if (action === 'size' && value) {
+        open = `{s:${value}}`
+        close = '{/s}'
+      }
+
+      let next: string
+      let nextStart: number
+      let nextEnd: number
+
+      if (action === 'link' && value) {
+        const label = state.text
+        const inserted = `[${label}](${value})`
+        next = `${raw.slice(0, start)}${inserted}${raw.slice(end)}`
+        nextStart = start
+        nextEnd = start + inserted.length
+      } else if (open) {
+        const wrappedBefore = raw.slice(Math.max(0, start - open.length), start) === open
+        const wrappedAfter = raw.slice(end, end + close.length) === close
+        if (wrappedBefore && wrappedAfter) {
+          next = `${raw.slice(0, start - open.length)}${raw.slice(start, end)}${raw.slice(end + close.length)}`
+          nextStart = start - open.length
+          nextEnd = nextStart + (end - start)
+        } else {
+          next = `${raw.slice(0, start)}${open}${raw.slice(start, end)}${close}${raw.slice(end)}`
+          nextStart = start + open.length
+          nextEnd = nextStart + (end - start)
+        }
+      } else {
+        return
+      }
+
+      updateNodeData(state.nodeId, state.field === 'title' ? { title: next } : { text: next })
+      setEditingNodeId(state.nodeId)
+      setTextMenu(null)
+      window.requestAnimationFrame(() => {
+        const element = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+          `[data-editor-node="${state.nodeId}"][data-editor-field="${state.field}"]`,
+        )
+        if (!element) return
+        element.focus({ preventScroll: true })
+        element.setSelectionRange(nextStart, nextEnd)
+      })
+    },
+    [textMenu, updateNodeData],
   )
 
   const updateEdge = useCallback(
@@ -558,11 +677,19 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
   )
 
   const handleNodesChange = useCallback((changes: NodeChange<AppNode>[]) => {
+    const resizeStarted = changes.some(
+      (change) => change.type === 'dimensions' && change.resizing === true,
+    )
+    if (resizeStarted && !resizingRef.current) {
+      resizingRef.current = true
+      recordRef.current()
+    }
     setNodes((previous) => {
       const next = applyNodeChanges(changes, previous)
       const resizeFinished = changes.some(
         (change) => change.type === 'dimensions' && change.resizing === false,
       )
+      if (resizeFinished) resizingRef.current = false
       return resizeFinished ? fitGroups(resolveCollisions(next)) : next
     })
   }, [])
@@ -643,7 +770,13 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
         return
       }
       if (drawActive) return
+      if (connectTool) {
+        setConnectFrom(null)
+        setTextMenu(null)
+        return
+      }
       setMenu(null)
+      setTextMenu(null)
       setConnectFrom(null)
       setSelectedNodeId(null)
       setSelectedEdgeId(null)
@@ -658,11 +791,26 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
           : previous,
       )
     },
-    [addHeadingAt, drawActive, headingMode],
+    [addHeadingAt, connectTool, drawActive, headingMode],
   )
 
   const handleNodeClick = useCallback(
     (event: React.MouseEvent, node: AppNode) => {
+      if (connectTool) {
+        if (node.type === 'group') return
+        setMenu(null)
+        setTextMenu(null)
+        if (!connectFrom) {
+          startConnect(node.id)
+          return
+        }
+        if (connectFrom === node.id) {
+          setConnectFrom(null)
+          return
+        }
+        addConnection(connectFrom, node.id)
+        return
+      }
       if (connectFrom) {
         if (node.id !== connectFrom) addConnection(connectFrom, node.id)
         setConnectFrom(null)
@@ -694,7 +842,7 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
       setSelectedEdgeId(null)
       setMenu(null)
     },
-    [addConnection, connectFrom, selectedNodeId],
+    [addConnection, connectFrom, connectTool, selectedNodeId, startConnect],
   )
 
   const handleEdgeClick = useCallback((event: React.MouseEvent, edge: AppEdge) => {
@@ -716,13 +864,6 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
     return Boolean(source && target && source.type !== 'group' && target.type !== 'group')
   }, [])
 
-  const startConnect = useCallback((id: string) => {
-    setConnectFrom(id)
-    setSelectedNodeId(null)
-    setSelectedEdgeId(null)
-    setMenu(null)
-  }, [])
-
   const updateAppearance = useCallback((patch: Partial<CanvasAppearance>) => {
     setAppearance((previous) => ({ ...previous, ...patch }))
   }, [])
@@ -741,8 +882,10 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
       const next = !previous
       if (next) {
         setHeadingMode(false)
-        setMenu(null)
+        setConnectTool(false)
         setConnectFrom(null)
+        setMenu(null)
+        setTextMenu(null)
         setSelectedNodeId(null)
         setEditingNodeId(null)
       }
@@ -755,10 +898,30 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
       const next = !previous
       if (next) {
         setDrawActive(false)
-        setMenu(null)
+        setConnectTool(false)
         setConnectFrom(null)
+        setMenu(null)
+        setTextMenu(null)
         setSelectedNodeId(null)
         setEditingNodeId(null)
+      }
+      return next
+    })
+  }, [])
+
+  const toggleConnectTool = useCallback(() => {
+    setConnectTool((previous) => {
+      const next = !previous
+      if (next) {
+        setDrawActive(false)
+        setHeadingMode(false)
+        setMenu(null)
+        setTextMenu(null)
+        setSelectedNodeId(null)
+        setSelectedEdgeId(null)
+        setEditingNodeId(null)
+      } else {
+        setConnectFrom(null)
       }
       return next
     })
@@ -793,6 +956,7 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
         const edge = edgesRef.current.find((item) => item.id === id)
         if (edge) handleEdgeContextMenu(event, edge)
       },
+      openTextMenu,
     }),
     [
       updateNodeData,
@@ -802,6 +966,7 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
       addConnection,
       handleNodeContextMenu,
       handleEdgeContextMenu,
+      openTextMenu,
     ],
   )
 
@@ -888,29 +1053,44 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement
-      if (target.closest('input, textarea, select, [contenteditable="true"]')) {
+      if (target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable="true"]')) {
         if (event.key === 'Escape') target.blur()
         return
       }
+      const pressed = typeof event.key === 'string' ? event.key.toLowerCase() : ''
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
         event.preventDefault()
         if (event.shiftKey) redo()
         else undo()
         return
       }
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
+      if ((event.ctrlKey || event.metaKey) && pressed === 'y') {
         event.preventDefault()
         redo()
         return
       }
-      if (!event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'd') {
+      if (!event.ctrlKey && !event.metaKey && pressed === 'd') {
         event.preventDefault()
         toggleDraw()
         return
       }
-      if (!event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 't') {
+      if (!event.ctrlKey && !event.metaKey && pressed === 't') {
         event.preventDefault()
         toggleHeading()
+        return
+      }
+      if (
+        !event.ctrlKey &&
+        !event.metaKey &&
+        (event.code === 'KeyC' ||
+          event.code === 'KeyL' ||
+          pressed === 'c' ||
+          pressed === 'l' ||
+          pressed === 'с' ||
+          pressed === 'л')
+      ) {
+        event.preventDefault()
+        toggleConnectTool()
         return
       }
       if ((event.key === 'Delete' || event.key === 'Backspace') && !drawActive && !headingMode) {
@@ -925,8 +1105,10 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
       if (event.key === 'Escape') {
         setDrawActive(false)
         setHeadingMode(false)
+        setConnectTool(false)
         setConnectFrom(null)
         setMenu(null)
+        setTextMenu(null)
         setSelectedNodeId(null)
         setSelectedEdgeId(null)
         setEditingNodeId(null)
@@ -959,6 +1141,7 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
     headingMode,
     toggleDraw,
     toggleHeading,
+    toggleConnectTool,
   ])
 
   return (
@@ -1087,8 +1270,16 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
       {connectFrom ? (
         <div className="connect-banner">
           <span className="status-dot" aria-hidden="true" />
-          Выбери блок для связи
+          Выбери второй блок
           <button type="button" onClick={() => setConnectFrom(null)}>
+            Esc
+          </button>
+        </div>
+      ) : connectTool ? (
+        <div className="connect-banner mode-banner">
+          <span className="status-dot" aria-hidden="true" />
+          Связь: клик по первому, затем по второму блоку
+          <button type="button" onClick={() => setConnectTool(false)}>
             Esc
           </button>
         </div>
@@ -1108,6 +1299,8 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
         onAddBlock={(shape) => addBlockAt(undefined, shape)}
         onToggleHeading={toggleHeading}
         headingMode={headingMode}
+        connectTool={connectTool}
+        onToggleConnect={toggleConnectTool}
         drawActive={drawActive}
         onToggleDraw={toggleDraw}
         brush={brush}
@@ -1119,6 +1312,16 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
       />
 
       {menu ? <ContextMenu x={menu.x} y={menu.y} items={menuItems} onClose={() => setMenu(null)} /> : null}
+
+      {textMenu ? (
+        <TextFormatMenu
+          x={textMenu.x}
+          y={textMenu.y}
+          field={textMenu.field}
+          onApply={applyTextFormat}
+          onClose={() => setTextMenu(null)}
+        />
+      ) : null}
 
       {exportOpen ? (
         <ExportDialog board={exportBoard} nodes={nodes} edges={edges} onClose={() => setExportOpen(false)} />

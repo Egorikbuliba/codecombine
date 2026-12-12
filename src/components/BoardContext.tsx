@@ -1,6 +1,8 @@
 import { createContext, useContext } from 'react'
 import type { NodeData } from '../types'
 
+export type TextField = 'title' | 'text'
+
 export interface BoardContextValue {
   updateNodeData: (id: string, patch: Partial<NodeData>) => void
   editingNodeId: string | null
@@ -10,6 +12,14 @@ export interface BoardContextValue {
   branchConnect: (source: string, target: string) => void
   openNodeMenu: (event: React.MouseEvent, id: string) => void
   openEdgeMenu: (event: React.MouseEvent, id: string) => void
+  openTextMenu: (
+    event: React.MouseEvent,
+    id: string,
+    field: TextField,
+    start: number,
+    end: number,
+    text: string,
+  ) => void
 }
 
 export const BoardContext = createContext<BoardContextValue | null>(null)

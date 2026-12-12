@@ -4,11 +4,12 @@ import { createBoard, duplicateBoard, loadBoards, normalizeBoard, saveBoards, ui
 import { ConfirmDialog, NameDialog } from './components/Dialogs'
 import { BoardLibrary } from './components/BoardLibrary'
 import { BoardView } from './components/BoardView'
+import { ExportDialog } from './components/ExportDialog'
 import { MenuIcon } from './components/Icons'
+import { PixelBackground } from './components/PixelBackground'
 import { PixelLogo } from './components/PixelLogo'
 import { Preloader } from './components/Preloader'
 import { Sidebar } from './components/Sidebar'
-import { WaterBackground } from './components/WaterBackground'
 
 export default function App() {
   const [boards, setBoards] = useState<Board[]>(() => loadBoards())
@@ -17,6 +18,7 @@ export default function App() {
   const [createOpen, setCreateOpen] = useState(false)
   const [renameTarget, setRenameTarget] = useState<Board | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<Board | null>(null)
+  const [exportTarget, setExportTarget] = useState<Board | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
 
@@ -92,7 +94,6 @@ export default function App() {
   return (
     <div className="app-shell">
       {loading ? <Preloader onDone={() => setLoading(false)} /> : null}
-      <WaterBackground active={Boolean(activeBoard)} />
 
       <Sidebar
         boards={boards}
@@ -110,6 +111,7 @@ export default function App() {
       />
 
       <main className="main-area">
+        {!activeBoard ? <PixelBackground /> : null}
         {!activeBoard ? (
         <div className="mobile-topbar">
           <button
@@ -143,6 +145,10 @@ export default function App() {
               setRenameTarget(target)
             }}
             onDuplicate={handleDuplicate}
+            onExport={(id) => {
+              const target = boards.find((board) => board.id === id) ?? null
+              setExportTarget(target)
+            }}
             onDelete={(id) => {
               const target = boards.find((board) => board.id === id) ?? null
               setDeleteTarget(target)
@@ -176,10 +182,19 @@ export default function App() {
       {deleteTarget ? (
         <ConfirmDialog
           title="Удалить дашборд?"
-          text={`«${deleteTarget.name}» исчезнет из этого браузера.`}
+          text={`«${deleteTarget.name}» исчезнет из списка дашбордов.`}
           confirmLabel="Удалить"
           onConfirm={() => handleDelete(deleteTarget.id)}
           onClose={() => setDeleteTarget(null)}
+        />
+      ) : null}
+
+      {exportTarget ? (
+        <ExportDialog
+          board={exportTarget}
+          nodes={exportTarget.nodes}
+          edges={exportTarget.edges}
+          onClose={() => setExportTarget(null)}
         />
       ) : null}
 

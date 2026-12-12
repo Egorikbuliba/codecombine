@@ -1,6 +1,8 @@
 import type {
   AppEdge,
   AppNode,
+  AudioNote,
+  AudioPart,
   Board,
   CanvasAppearance,
   CanvasTheme,
@@ -73,8 +75,42 @@ function normalizeAppearance(input: unknown): CanvasAppearance | undefined {
   return { theme, customBackground }
 }
 
-function normalizeStrokes(input: unknown): Stroke[] {
-  if (!Array.isArray(input)) return []
+function normalizeAudioPart(input: unknown): AudioPart | null {
+  if (!input || typeof input !== 'object') return null
+  const value = input as Partial<AudioPart>
+  if (typeof value.data !== 'string' || !value.data.startsWith('data:audio/')) return null
+  return {
+    data: value.data,
+    mime: typeof value.mime === 'string' ? value.mime : 'audio/webm',
+    duration: typeof value.duration === 'number' ? value.duration : 0,
+  }
+}
+
+function normalizeAudioNotes(data: Record<string, unknown>): AudioNote[] {
+  const notes: AudioNote[] = []
+  if (Array.isArray(data.audioNotes)) {
+    for (const item of data.audioNotes) {
+      if (!item || typeof item !== 'object') continue
+      const value = item as Partial<AudioNote>
+      const parts = Array.isArray(value.parts)
+        ? value.parts.map(normalizeAudioPart).filter((part): part is AudioPart => Boolean(part))
+        : []
+      if (parts.length === 0) continue
+      notes.push({
+        id: typeof value.id === 'string' ? value.id : uid(),
+        createdAt: typeof value.createdAt === 'number' ? value.createdAt : Date.now(),
+        parts,
+      })
+    }
+  }
+  const legacy = normalizeAudioPart(data.audio)
+  if (legacy && notes.length === 0) {
+    notes.push({ id: uid(), createdAt: Date.now(), parts: [legacy] })
+  }
+  return notes
+}
+
+function normalizeStrokes(input: unknown): Stroke[] {  if (!Array.isArray(input)) return []
   return input
     .filter((stroke): stroke is Stroke => Boolean(stroke && typeof stroke === 'object'))
     .map((stroke) => ({
@@ -133,17 +169,7 @@ export function normalizeBoard(input: unknown): Board | null {
               hideTitle: Boolean(data.hideTitle),
               excludeFromExport: Boolean(data.excludeFromExport),
               kind: data.kind === 'heading' ? 'heading' : 'block',
-              audio:
-                data.audio &&
-                typeof data.audio === 'object' &&
-                typeof data.audio.data === 'string' &&
-                data.audio.data.startsWith('data:audio/')
-                  ? {
-                      data: data.audio.data,
-                      mime: typeof data.audio.mime === 'string' ? data.audio.mime : 'audio/webm',
-                      duration: typeof data.audio.duration === 'number' ? data.audio.duration : 0,
-                    }
-                  : undefined,
+              audioNotes: normalizeAudioNotes(data as Record<string, unknown>),
             },
           } as AppNode
         })
@@ -193,7 +219,14 @@ export function duplicateBoard(board: Board): Board {
       ...node,
       id: nextId,
       selected: false,
-      data: { ...node.data, title: node.data.title },
+      data: {
+        ...node.data,
+        title: node.data.title,
+        audioNotes: node.data.audioNotes?.map((note) => ({
+          ...note,
+          parts: note.parts.map((part) => ({ ...part })),
+        })),
+      },
     }
   })
   const nodesWithParents = nodes.map((node, index) => {

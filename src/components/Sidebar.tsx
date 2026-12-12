@@ -130,10 +130,6 @@ export function Sidebar({
             <UploadIcon size={15} />
             Импорт JSON
           </button>
-          <p className="storage-note">
-            <span className="status-dot" aria-hidden="true" />
-            Данные хранятся в этом браузере
-          </p>
         </div>
       </aside>
     </>

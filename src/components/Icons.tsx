@@ -338,6 +338,17 @@ export function ChevronUpIcon(props: IconProps) {
   )
 }
 
+export function ConnectorIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <rect x="3" y="4" width="6" height="6" rx="0.5" />
+      <rect x="15" y="14" width="6" height="6" rx="0.5" />
+      <path d="M9 7h3v10h3" />
+      <path d="M13 15l2 2-2 2" />
+    </Base>
+  )
+}
+
 export function BoldIcon(props: IconProps) {
   return (
     <Base {...props}>
