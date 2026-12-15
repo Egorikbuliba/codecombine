@@ -58,10 +58,12 @@ export function Sidebar({
         </div>
 
         <div className="sidebar-actions">
-          <button type="button" className="button button-light button-block" onClick={onCreate}>
-            <PlusIcon size={16} />
-            Новый дашборд
-          </button>
+          {boards.length > 0 ? (
+            <button type="button" className="button button-light button-block" onClick={onCreate}>
+              <PlusIcon size={16} />
+              Новый дашборд
+            </button>
+          ) : null}
         </div>
 
         <label className="search-field">

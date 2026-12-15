@@ -10,9 +10,10 @@ function formatTime(value: number): string {
 
 interface VoiceNotePlayerProps {
   note: AudioNote
+  compact?: boolean
 }
 
-export function VoiceNotePlayer({ note }: VoiceNotePlayerProps) {
+export function VoiceNotePlayer({ note, compact = false }: VoiceNotePlayerProps) {
   const elementRef = useRef<HTMLAudioElement | null>(null)
   const pendingSeek = useRef(0)
   const [partIndex, setPartIndex] = useState(0)
@@ -104,7 +105,10 @@ export function VoiceNotePlayer({ note }: VoiceNotePlayerProps) {
   }
 
   return (
-    <div className="voice-note nodrag nopan nowheel" onPointerDown={(event) => event.stopPropagation()}>
+    <div
+      className={`voice-note nodrag nopan nowheel ${compact ? 'is-compact' : ''}`}
+      onPointerDown={(event) => event.stopPropagation()}
+    >
       <audio
         ref={elementRef}
         src={part?.data}
@@ -129,22 +133,27 @@ export function VoiceNotePlayer({ note }: VoiceNotePlayerProps) {
         className="voice-play"
         onClick={toggle}
         aria-label={playing ? 'Пауза' : 'Воспроизвести заметку'}
+        title={playing ? 'Пауза' : 'Прослушать'}
       >
         {playing ? <PauseIcon size={13} /> : <PlayIcon size={13} />}
       </button>
-      <input
-        className="voice-progress"
-        type="range"
-        min={0}
-        max={Math.max(total, 0.1)}
-        step={0.1}
-        value={Math.min(current, total || 0)}
-        onChange={(event) => seek(Number(event.target.value))}
-        aria-label="Позиция записи"
-      />
-      <span className="voice-time">
-        {formatTime(current)} / {formatTime(total)}
-      </span>
+      {compact ? null : (
+        <>
+          <input
+            className="voice-progress"
+            type="range"
+            min={0}
+            max={Math.max(total, 0.1)}
+            step={0.1}
+            value={Math.min(current, total || 0)}
+            onChange={(event) => seek(Number(event.target.value))}
+            aria-label="Позиция записи"
+          />
+          <span className="voice-time">
+            {formatTime(current)} / {formatTime(total)}
+          </span>
+        </>
+      )}
     </div>
   )
 }

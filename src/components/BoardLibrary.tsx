@@ -1,6 +1,6 @@
 import type { Board } from '../types'
 import { absolutePosition, boundsOf, nodeHeight, nodeWidth } from '../lib/layout'
-import { blockCountLabel, formatDate } from '../lib/format'
+import { blockCountLabel, formatDate, plural } from '../lib/format'
 import { CopyIcon, DownloadIcon, PenIcon, PlusIcon, TrashIcon } from './Icons'
 import { PixelLogo } from './PixelLogo'
 
@@ -8,9 +8,6 @@ function MiniPreview({ board }: { board: Board }) {
   const nodes = board.nodes
   const blocks = nodes.filter((node) => node.type !== 'group')
   const groups = nodes.filter((node) => node.type === 'group')
-  const reduced =
-    typeof window !== 'undefined' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
   if (nodes.length === 0) {
     return (
@@ -23,14 +20,14 @@ function MiniPreview({ board }: { board: Board }) {
   }
 
   const bounds = boundsOf(nodes)
-  const pad = 12
+  const pad = 14
   const scale = Math.min(
     (320 - pad * 2) / Math.max(bounds.width, 1),
-    (156 - pad * 2) / Math.max(bounds.height, 1),
+    (170 - pad * 2) / Math.max(bounds.height, 1),
     1,
   )
   const offsetX = (320 - bounds.width * scale) / 2 - bounds.x * scale
-  const offsetY = (156 - bounds.height * scale) / 2 - bounds.y * scale
+  const offsetY = (170 - bounds.height * scale) / 2 - bounds.y * scale
 
   const rectFor = (node: Board['nodes'][number]) => {
     const position = absolutePosition(node, nodes)
@@ -81,7 +78,7 @@ function MiniPreview({ board }: { board: Board }) {
     .filter((edge): edge is NonNullable<typeof edge> => Boolean(edge))
 
   return (
-    <svg className="mini-preview" viewBox="0 0 320 156" aria-hidden="true">
+    <svg className="mini-preview" viewBox="0 0 320 170" aria-hidden="true">
       <defs>
         <marker
           id={markerId}
@@ -124,15 +121,6 @@ function MiniPreview({ board }: { board: Board }) {
             strokeWidth={1}
             markerEnd={`url(#${markerId})`}
           />
-          {!reduced ? (
-            <circle r="1.5" fill="#f5f5f2" opacity="0.68">
-              <animateMotion
-                dur={`${6 + edge.index * 1.3}s`}
-                repeatCount="indefinite"
-                path={edge.path}
-              />
-            </circle>
-          ) : null}
         </g>
       ))}
 
@@ -159,9 +147,9 @@ function MiniPreview({ board }: { board: Board }) {
                     ? '#bdbdb9'
                     : tone === 'outline'
                       ? 'transparent'
-                      : '#1b1b20'
+                      : '#1e1e25'
               }
-              stroke={tone === 'outline' ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.24)'}
+              stroke={tone === 'outline' ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.28)'}
               strokeWidth={1}
             />
             {width > 18 && height > 10 ? (
@@ -236,31 +224,22 @@ export function BoardLibrary({
 
   return (
     <div className="library">
-      <header className="library-hero">
-        <div className="library-title">
+      <header className="library-head">
+        <div className="library-head-main">
           <span className="eyebrow brand-eyebrow">
-            <PixelLogo size={14} />
+            <PixelLogo size={12} />
             CodeCombine / Workspace
           </span>
           <h1>Мои дашборды</h1>
-          <p>Собери схему из блоков и связей. Потом выгрузи её текстом для ИИ.</p>
         </div>
+        <p className="library-meta">
+          {boards.length} {plural(boards.length, 'дашборд', 'дашборда', 'дашбордов')}
+          <span className="dot-sep">·</span>
+          {blockCountLabel(totalBlocks)}
+          <span className="dot-sep">·</span>
+          {totalEdges} {plural(totalEdges, 'связь', 'связи', 'связей')}
+        </p>
       </header>
-
-      <div className="stats-row">
-        <div className="stat">
-          <strong>{boards.length}</strong>
-          <span>{boards.length === 1 ? 'дашборд' : 'дашбордов'}</span>
-        </div>
-        <div className="stat">
-          <strong>{totalBlocks}</strong>
-          <span>{blockCountLabel(totalBlocks).replace(/^\d+\s/, '')}</span>
-        </div>
-        <div className="stat">
-          <strong>{totalEdges}</strong>
-          <span>{totalEdges === 1 ? 'связь' : 'связей'}</span>
-        </div>
-      </div>
 
       {sorted.length === 0 ? (
         <div className="library-empty">
@@ -269,7 +248,6 @@ export function BoardLibrary({
             <span className="empty-node empty-node-b" />
             <span className="empty-line" />
           </div>
-          <span className="eyebrow">Пусто</span>
           <h2>Создай первый дашборд</h2>
           <p>Внутри будут блоки, стрелки и группы. Экспорт соберёт всё в текст.</p>
           <button type="button" className="button button-light" onClick={onCreate}>
@@ -295,7 +273,7 @@ export function BoardLibrary({
                   <p>
                     {blockCountLabel(board.nodes.filter((node) => node.type !== 'group').length)}
                     <span className="dot-sep">·</span>
-                    {board.edges.length} {board.edges.length === 1 ? 'связь' : 'связей'}
+                    {board.edges.length} {plural(board.edges.length, 'связь', 'связи', 'связей')}
                     <span className="dot-sep">·</span>
                     {formatDate(board.updatedAt)}
                   </p>
@@ -310,7 +288,7 @@ export function BoardLibrary({
                   aria-label={`Переименовать ${board.name}`}
                   onClick={() => onRename(board.id)}
                 >
-                  <PenIcon size={15} />
+                  <PenIcon size={14} />
                 </button>
                 <button
                   type="button"
@@ -320,7 +298,7 @@ export function BoardLibrary({
                   aria-label={`Дублировать ${board.name}`}
                   onClick={() => onDuplicate(board.id)}
                 >
-                  <CopyIcon size={15} />
+                  <CopyIcon size={14} />
                 </button>
                 <button
                   type="button"
@@ -330,7 +308,7 @@ export function BoardLibrary({
                   aria-label={`Экспорт для ИИ ${board.name}`}
                   onClick={() => onExport(board.id)}
                 >
-                  <DownloadIcon size={15} />
+                  <DownloadIcon size={14} />
                 </button>
                 <button
                   type="button"
@@ -340,21 +318,13 @@ export function BoardLibrary({
                   aria-label={`Удалить ${board.name}`}
                   onClick={() => onDelete(board.id)}
                 >
-                  <TrashIcon size={15} />
+                  <TrashIcon size={14} />
                 </button>
               </div>
             </article>
           ))}
         </div>
       )}
-
-      <footer className="library-footer">
-        <span className="footer-brand">
-          <PixelLogo size={12} />
-          CodeCombine
-        </span>
-        <span>2026</span>
-      </footer>
     </div>
   )
 }

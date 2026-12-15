@@ -25,10 +25,37 @@ interface VoiceNoteListProps {
   onChange?: (notes: AudioNote[]) => void
   onAppend?: (noteId: string) => void
   recording?: boolean
+  compact?: boolean
 }
 
-export function VoiceNoteList({ notes, onChange, onAppend, recording = false }: VoiceNoteListProps) {
+export function VoiceNoteList({
+  notes,
+  onChange,
+  onAppend,
+  recording = false,
+  compact = false,
+}: VoiceNoteListProps) {
   if (notes.length === 0) return null
+
+  if (compact) {
+    return (
+      <div className="voice-list is-compact">
+        {notes.map((note) => {
+          const total = note.parts.reduce((sum, part) => sum + (part.duration || 0), 0)
+          return (
+            <div key={note.id} className="voice-row">
+              <span className="voice-row-meta">
+                {formatDate(note.createdAt)}
+                <span className="dot-sep">·</span>
+                {note.parts.length > 1 ? `${note.parts.length} части` : formatDuration(total)}
+              </span>
+              <VoiceNotePlayer note={note} compact />
+            </div>
+          )
+        })}
+      </div>
+    )
+  }
 
   return (
     <div className="voice-list">

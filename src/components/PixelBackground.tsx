@@ -1,15 +1,14 @@
 import { useEffect, useRef } from 'react'
 
 type Cell = { x: number; y: number; shade: number; order: number }
-type Scene = { cells: Cell[]; squash?: number }
+type Scene = { cells: Cell[] }
 
-const PALETTE = ['#1b1b1b', '#1f1f20', '#232324', '#262626']
-const ASSEMBLE = 1500
-const ANIMATE = 3400
+const PALETTE = ['#0f0f11', '#121214', '#161618', '#1a1a1d', '#1e1e22']
+const ASSEMBLE = 1100
+const HOLD = 7600
 const DISSOLVE = 900
-const GAP = 420
-const TOTAL = ASSEMBLE + ANIMATE + DISSOLVE + GAP
-const MORPH = 3300
+const GAP = 1400
+const TOTAL = ASSEMBLE + HOLD + DISSOLVE + GAP
 
 function hash(x: number, y: number): number {
   let value = Math.imul(x + 97, 374761393) + Math.imul(y + 31, 668265263)
@@ -22,20 +21,45 @@ function ease(value: number): number {
   return clamped * clamped * (3 - 2 * clamped)
 }
 
-function makeScene(entries: Array<[number, number, number]>, order: 'hash' | 'grow' = 'hash'): Cell[] {
+function makeScene(
+  entries: Array<[number, number, number]>,
+  order: 'diagonal' | 'bottom-up' = 'diagonal',
+): Cell[] {
   const seen = new Map<string, Cell>()
+  if (entries.length === 0) return []
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const [x, y] of entries) {
+    if (x < minX) minX = x
+    if (x > maxX) maxX = x
+    if (y < minY) minY = y
+    if (y > maxY) maxY = y
+  }
+  const spanX = Math.max(1, maxX - minX)
+  const spanY = Math.max(1, maxY - minY)
   for (const [x, y, shade] of entries) {
     const key = `${x}:${y}`
     const existing = seen.get(key)
     if (existing && existing.shade >= shade) continue
     const orderValue =
-      order === 'grow' ? Math.min(1, Math.max(0, (14 - y + 16) / 32)) : hash(x, y)
-    seen.set(key, { x, y, shade, order: orderValue })
+      order === 'bottom-up'
+        ? (maxY - y) / spanY
+        : ((x - minX) / spanX + (y - minY) / spanY) * 0.5
+    seen.set(key, { x, y, shade, order: Math.max(0, Math.min(1, orderValue)) })
   }
   return [...seen.values()]
 }
 
-function addLine(list: Array<[number, number, number]>, x0: number, y0: number, x1: number, y1: number, shade: number) {
+function addLine(
+  list: Array<[number, number, number]>,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  shade: number,
+) {
   const dx = Math.abs(x1 - x0)
   const dy = -Math.abs(y1 - y0)
   const sx = x0 < x1 ? 1 : -1
@@ -58,7 +82,14 @@ function addLine(list: Array<[number, number, number]>, x0: number, y0: number, 
   }
 }
 
-function addRect(list: Array<[number, number, number]>, x0: number, y0: number, x1: number, y1: number, shade: number) {
+function addRect(
+  list: Array<[number, number, number]>,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  shade: number,
+) {
   for (let x = x0; x <= x1; x += 1) {
     list.push([x, y0, shade])
     list.push([x, y1, shade])
@@ -73,91 +104,67 @@ function addRect(list: Array<[number, number, number]>, x0: number, y0: number, 
 
 function hourglass(time: number): Scene {
   const entries: Array<[number, number, number]> = []
-  const half = 7
-  const top = -13
-  const bottom = 13
-  addLine(entries, -half, top, 0, 0, 1)
-  addLine(entries, half, top, 0, 0, 1)
-  addLine(entries, -half, bottom, 0, 0, 1)
-  addLine(entries, half, bottom, 0, 0, 1)
-  for (let x = -half - 1; x <= half + 1; x += 1) {
-    entries.push([x, top - 1, 2])
-    entries.push([x, bottom + 1, 2])
-  }
+  const half = 10
+  const top = -16
+  const bottom = 16
 
-  const cycle = (time % 1 + 1) % 1
-  const flipped = cycle > 0.5
-  const progress = flipped ? (cycle - 0.5) / 0.5 : cycle / 0.5
-  const remaining = Math.max(0, 1 - progress)
-  const topRows = Math.round(remaining * 10)
-  const bottomRows = Math.round(progress * 9)
-
-  for (let row = 0; row < topRows; row += 1) {
-    const y = top + 1 + row
-    const span = Math.max(0, 5 - Math.floor(row * 0.55))
-    for (let x = -span; x <= span; x += 1) entries.push([x, y, 3])
-  }
-  for (let row = 0; row < bottomRows; row += 1) {
-    const y = bottom - 1 - row
-    const span = Math.max(0, 1 + Math.floor(row * 0.72))
-    for (let x = -span; x <= span; x += 1) entries.push([x, y, 3])
-  }
-  const streamY = Math.round(-2 + ((time * 9) % 5))
-  if (remaining > 0.02 && progress < 0.99) {
-    entries.push([0, streamY, 3], [0, streamY + 1, 3], [1, streamY + 2, 2])
-  }
-
-  const cells = makeScene(entries)
-  const squash = progress < 0.16 ? Math.abs(Math.cos(progress * 19)) * 0.75 + 0.25 : 1
-  return { cells, squash }
-}
-
-const shapeKinds = ['triangle', 'triangleRound', 'square', 'squareRound', 'diamond', 'circle'] as const
-
-function shapeCells(kind: (typeof shapeKinds)[number], size = 10): Array<[number, number, number]> {
-  const entries: Array<[number, number, number]> = []
-  const rounded = kind.endsWith('Round')
-  for (let y = -size; y <= size; y += 1) {
-    for (let x = -size; x <= size; x += 1) {
-      let inside = false
-      if (kind.startsWith('triangle')) {
-        const level = y + size
-        const half = (level / (size * 2)) * (size - 0.5)
-        inside = Math.abs(x) <= half && level >= 1
-        if (rounded && level < 4 && Math.abs(x) > half - 2) inside = false
-        if (rounded && level > size * 2 - 3 && Math.abs(x) > size - 4) inside = false
-      } else if (kind.startsWith('square')) {
-        inside = Math.abs(x) <= size - 2 && Math.abs(y) <= size - 2
-        if (rounded && Math.abs(x) > size - 4 && Math.abs(y) > size - 4) inside = false
-      } else if (kind === 'diamond') {
-        inside = Math.abs(x) + Math.abs(y) <= size - 1
-      } else {
-        inside = x * x + y * y <= (size - 1.2) * (size - 1.2)
-      }
-      if (inside) entries.push([x, y, hash(x, y) > 0.86 ? 2 : 1])
+  for (let x = -half - 2; x <= half + 2; x += 1) {
+    entries.push([x, top - 1, 2], [x, bottom + 1, 2])
+    if ((x + half) % 3 !== 0) {
+      entries.push([x, top - 2, 1], [x, bottom + 2, 1])
     }
   }
-  return entries
-}
 
-function morphScene(time: number): Scene {
-  const slot = MORPH / shapeKinds.length
-  const index = Math.floor((time % (MORPH / 1000)) / (slot / 1000)) % shapeKinds.length
-  const local = ((time * 1000) % slot) / slot
-  const nextIndex = (index + 1) % shapeKinds.length
-  const current = shapeCells(shapeKinds[index])
-  const next = shapeCells(shapeKinds[nextIndex])
-  if (local < 0.7) return { cells: makeScene(current) }
+  addLine(entries, -half - 1, top, -1, 0, 3)
+  addLine(entries, half + 1, top, 1, 0, 3)
+  addLine(entries, -half - 1, bottom, -1, 0, 3)
+  addLine(entries, half + 1, bottom, 1, 0, 3)
+  entries.push([-1, 0, 3], [1, 0, 3])
 
-  const mix = ease((local - 0.7) / 0.3)
-  const cells = new Map<string, Cell>()
-  for (const [x, y, shade] of current) {
-    if (hash(x, y) > mix) cells.set(`${x}:${y}`, { x, y, shade, order: hash(x, y) })
+  /* inner half-width of the glass at a given row, so sand never pokes out */
+  const inner = (y: number) => {
+    if (y < 0) return ((half + 1) * Math.abs(y)) / Math.abs(top)
+    if (y > 0) return ((half + 1) * y) / bottom
+    return 1
   }
-  for (const [x, y, shade] of next) {
-    if (hash(x + 7, y + 3) < mix) cells.set(`${x}:${y}`, { x, y, shade, order: hash(x + 7, y + 3) })
+
+  const progress = Math.min(1, Math.max(0, time / 8.4))
+  const sand = 4
+
+  /* upper chamber: sand sits at the bottom and drains down */
+  const upperStart = Math.round(top + 1 + progress * (Math.abs(top) - 1))
+  for (let y = upperStart; y <= -1; y += 1) {
+    const width = Math.floor(inner(y) - 1.3)
+    if (width <= 0) {
+      entries.push([0, y, sand])
+      continue
+    }
+    for (let x = -width; x <= width; x += 1) entries.push([x, y, sand])
   }
-  return { cells: [...cells.values()] }
+
+  /* lower chamber: a cone-shaped pile rising from the bottom */
+  const pileHeight = Math.round(progress * (bottom - 3))
+  const pileTop = bottom - 2 - pileHeight
+  for (let y = pileTop; y <= bottom - 2; y += 1) {
+    const cone = Math.floor((y - pileTop) * 0.8) + 1
+    const width = Math.min(cone, Math.floor(inner(y) - 1.3))
+    if (width <= 0) {
+      entries.push([0, y, sand])
+      continue
+    }
+    for (let x = -width; x <= width; x += 1) entries.push([x, y, sand])
+  }
+
+  /* falling grain, only while the glass is running */
+  if (progress > 0.02 && progress < 0.985) {
+    const grain = Math.floor(time * 9) % 3
+    const start = 1
+    const end = Math.max(2, pileTop - 1)
+    for (let y = start; y < end; y += 3) entries.push([0, y, sand])
+    entries.push([0, start + (grain % Math.max(2, end - start)), sand])
+  }
+
+  return { cells: makeScene(entries) }
 }
 
 function treeScene(): Scene {
@@ -191,125 +198,43 @@ function treeScene(): Scene {
       }
     }
   }
-  const cells = makeScene(entries, 'grow')
-  for (const cell of cells) cell.order = Math.min(1, Math.max(0, (16 - cell.y) / 30))
-  return { cells }
+  return { cells: makeScene(entries, 'bottom-up') }
 }
 
 function schemaScene(time: number): Scene {
   const entries: Array<[number, number, number]> = []
-  addRect(entries, -12, -7, -3, -1, 1)
-  addRect(entries, 3, 1, 12, 7, 1)
-  for (let x = -10; x <= -5; x += 1) entries.push([x, -4, 2])
-  for (let x = 5; x <= 10; x += 1) entries.push([x, 4, 2])
+  addRect(entries, -13, -7, -4, -1, 2)
+  addRect(entries, 3, 1, 12, 7, 2)
+  for (let x = -11; x <= -6; x += 1) entries.push([x, -4, 3])
+  for (let x = 5; x <= 10; x += 1) entries.push([x, 4, 3])
 
   const line: Array<[number, number, number]> = []
-  addLine(line, -3, -4, 0, -4, 2)
-  addLine(line, 0, -4, 0, 4, 2)
-  addLine(line, 0, 4, 3, 4, 2)
-  const reveal = ease((time - 0.25) / 0.6)
+  addLine(line, -4, -4, 0, -4, 3)
+  addLine(line, 0, -4, 0, 4, 3)
+  addLine(line, 0, 4, 3, 4, 3)
+  const reveal = ease((time - 0.4) / 1.6)
   for (let index = 0; index < Math.round(line.length * reveal); index += 1) {
     entries.push(line[index])
   }
-  if (reveal > 0.9) {
-    entries.push([3, 4, 3], [2, 3, 3], [2, 5, 3])
-  }
-  const pulse = Math.round((Math.sin(time * 5) + 1) * 0.5)
-  const moving = Math.round(reveal * (line.length - 1))
-  if (reveal > 0.2 && line[moving]) {
-    entries.push([line[moving][0], line[moving][1], 3])
-    if (pulse > 0) entries.push([line[moving][0] + 1, line[moving][1], 2])
-  }
-  return { cells: makeScene(entries) }
-}
+  if (reveal > 0.92) entries.push([3, 4, 4], [2, 3, 4], [2, 5, 4])
 
-function houseScene(time: number): Scene {  const entries: Array<[number, number, number]> = []
-  addRect(entries, -7, -2, 7, 10, 1)
-  addLine(entries, -8, -2, 0, -9, 1)
-  addLine(entries, 8, -2, 0, -9, 1)
-  for (let x = -6; x <= 6; x += 1) entries.push([x, -3, 2])
-  addRect(entries, -2, 4, 1, 10, 2)
-  addRect(entries, 3, 2, 5, 4, 2)
-  entries.push([0, 10, 2], [-7, 10, 2], [7, 10, 2])
-
-  const descend = Math.max(0, Math.min(1, (time - 0.55) / 0.5))
-  const drop = descend < 0.5 ? descend * 2 : (1 - descend) * 2
-  const spiderY = Math.round(-8 + drop * 16)
-  for (let y = -8; y < spiderY; y += 1) entries.push([0, y, 1])
-  const wiggle = Math.round(Math.sin(time * 7) * 1)
-  entries.push([wiggle - 1, spiderY, 3], [wiggle, spiderY, 3], [wiggle - 1, spiderY + 1, 2])
-  entries.push([wiggle - 2, spiderY - 1, 2], [wiggle + 1, spiderY - 1, 2])
-  entries.push([wiggle - 2, spiderY + 2, 2], [wiggle + 1, spiderY + 2, 2])
-  return { cells: makeScene(entries) }
-}
-
-function bulbScene(time: number): Scene {
-  const entries: Array<[number, number, number]> = []
-  const on = Math.sin(time * 3.2) > -0.25
-  for (let y = -9; y <= 2; y += 1) {
-    for (let x = -8; x <= 8; x += 1) {
-      const distance = Math.sqrt(x * x + (y + 3) * (y + 3))
-      if (distance > 6.4 && distance <= 7.8) entries.push([x, y, 1])
-    }
-  }
-  for (let y = 3; y <= 5; y += 1) {
-    for (let x = -3; x <= 3; x += 1) entries.push([x, y, 2])
-  }
-  for (let x = -4; x <= 4; x += 1) {
-    entries.push([x, 6, 2], [x, 7, 2])
-  }
-  const filament = on ? 3 : 2
-  entries.push([-2, -3, filament], [-1, -4, filament], [0, -3, filament], [1, -2, filament], [2, -1, filament])
-  if (on) {
-    addLine(entries, -11, -3, -9, -3, 3)
-    addLine(entries, 9, -3, 11, -3, 3)
-    addLine(entries, 0, -13, 0, -11, 3)
-    addLine(entries, -8, -10, -7, -9, 2)
-    addLine(entries, 8, -10, 7, -9, 2)
-  }
   return { cells: makeScene(entries) }
 }
 
 function diskScene(time: number): Scene {
   const entries: Array<[number, number, number]> = []
-  addRect(entries, -9, -9, 9, 9, 1)
-  addLine(entries, 9, -9, 6, -9, 1)
-  addRect(entries, -3, -9, 3, -4, 2)
-  addRect(entries, -7, 0, 7, 6, 2)
-  const progress = Math.min(1, Math.max(0, time / 2.1))
+  addRect(entries, -9, -9, 9, 9, 2)
+  addLine(entries, 9, -9, 6, -9, 2)
+  addRect(entries, -3, -9, 3, -4, 3)
+  addRect(entries, -7, 0, 7, 6, 3)
+  const progress = Math.min(1, Math.max(0, time / 6.2))
   const filled = Math.round(14 * progress)
-  for (let step = 0; step < filled; step += 1) {
-    entries.push([-7 + step, 4, 3])
-  }
-  if (Math.floor(time * 4) % 2 === 0) entries.push([7, -6, 3], [8, -6, 2])
+  for (let step = 0; step < filled; step += 1) entries.push([-7 + step, 4, 5])
+  if (Math.floor(time * 1.4) % 2 === 0) entries.push([7, -6, 4], [8, -6, 2])
   return { cells: makeScene(entries) }
 }
 
-function chatScene(time: number): Scene {
-  const entries: Array<[number, number, number]> = []
-  addRect(entries, -10, -8, 10, 4, 1)
-  addLine(entries, -5, 5, -4, 8, 1)
-  addLine(entries, -4, 8, 1, 5, 1)
-  const active = Math.floor((time * 2.2) % 3)
-  for (let dot = 0; dot < 3; dot += 1) {
-    const x = -5 + dot * 5
-    const shade = dot === active ? 3 : 2
-    entries.push([x, -2, shade], [x + 1, -2, shade], [x, -1, shade], [x + 1, -1, shade])
-    if (dot === active) entries.push([x - 1, -3, 2], [x + 2, -3, 2])
-  }
-  return { cells: makeScene(entries) }
-}
-
-const SCENES: Array<(time: number) => Scene> = [
-  hourglass,
-  morphScene,
-  treeScene,
-  schemaScene,
-  houseScene,
-  bulbScene,
-  diskScene,
-  chatScene,
-]
+const SCENES: Array<(time: number) => Scene> = [hourglass, treeScene, schemaScene, diskScene]
 
 /* ---------------- component ---------------- */
 
@@ -337,17 +262,10 @@ export function PixelBackground() {
       dpr = Math.min(window.devicePixelRatio || 1, 2)
       canvas.width = Math.floor(width * dpr)
       canvas.height = Math.floor(height * dpr)
-      cell = width > 1280 ? 13 : width > 960 ? 12 : width > 640 ? 10 : 8
+      cell = width > 1440 ? 14 : width > 1100 ? 12 : width > 820 ? 11 : 9
     }
 
     const drawScene = (scene: Scene, progress: number, originX: number, originY: number) => {
-      const squash = scene.squash ?? 1
-      context.save()
-      if (squash !== 1) {
-        context.translate(originX, originY)
-        context.scale(squash, 1)
-        context.translate(-originX, -originY)
-      }
       for (const item of scene.cells) {
         if (item.order > progress) continue
         context.fillStyle = PALETTE[Math.min(item.shade, PALETTE.length - 1)]
@@ -358,7 +276,6 @@ export function PixelBackground() {
           Math.max(2, cell - 2),
         )
       }
-      context.restore()
     }
 
     const render = (now: number) => {
@@ -369,27 +286,30 @@ export function PixelBackground() {
       const index = Math.floor(elapsed / TOTAL) % SCENES.length
       const local = Math.max(0, elapsed % TOTAL)
       const scene = SCENES[index] ?? SCENES[0]
-      const sceneTime = Math.max(0, Math.min((ANIMATE - 80) / 1000, (local - ASSEMBLE) / 1000))
 
       let progress = 1
       if (local < ASSEMBLE) progress = ease(local / ASSEMBLE)
-      else if (local < ASSEMBLE + ANIMATE) progress = 1
-      else if (local < ASSEMBLE + ANIMATE + DISSOLVE) progress = 1 - ease((local - ASSEMBLE - ANIMATE) / DISSOLVE)
-      else progress = 0
+      else if (local < ASSEMBLE + HOLD) progress = 1
+      else if (local < ASSEMBLE + HOLD + DISSOLVE) {
+        progress = 1 - ease((local - ASSEMBLE - HOLD) / DISSOLVE)
+      } else progress = 0
 
-      const originX = width * (width > 900 ? 0.72 : 0.62)
-      const bob = Math.sin(elapsed / 900) * cell * 0.3
-      const originY = height * 0.5 + bob
-      const sceneData = scene(sceneTime)
+      /* fade the whole scene with the cycle so it never pops */
+      const fade =
+        local < ASSEMBLE
+          ? ease(local / ASSEMBLE)
+          : local > ASSEMBLE + HOLD
+            ? 1 - ease((local - ASSEMBLE - HOLD) / (DISSOLVE + GAP))
+            : 1
 
-      const haloRadius = 18 * cell
-      const halo = context.createRadialGradient(originX, originY, 0, originX, originY, haloRadius)
-      halo.addColorStop(0, `rgba(38, 38, 38, ${0.3 * progress})`)
-      halo.addColorStop(1, 'rgba(5, 5, 5, 0)')
-      context.fillStyle = halo
-      context.fillRect(originX - haloRadius, originY - haloRadius, haloRadius * 2, haloRadius * 2)
-
-      drawScene(sceneData, progress, originX, originY)
+      if (progress > 0 && fade > 0.01) {
+        const sceneTime = Math.max(0, (local - ASSEMBLE) / 1000)
+        const originX = Math.round(width - (13 * cell + 20))
+        const originY = Math.round(height - (18 * cell + 20))
+        context.globalAlpha = Math.max(0, Math.min(1, fade))
+        drawScene(scene(sceneTime), progress, originX, originY)
+        context.globalAlpha = 1
+      }
 
       if (!reduced) frame = window.requestAnimationFrame(render)
     }
@@ -398,7 +318,7 @@ export function PixelBackground() {
     const observer = new ResizeObserver(() => {
       resize()
       if (reduced) {
-        start = performance.now()
+        start = performance.now() - ASSEMBLE
         render(performance.now())
       }
     })

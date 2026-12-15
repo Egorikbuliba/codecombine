@@ -210,7 +210,7 @@ export function BlockNode({ id, data, selected }: NodeProps<AppNode>) {
 
           {notes.length > 0 ? (
             <div className="block-notes nodrag nopan nowheel" onPointerDown={(event) => event.stopPropagation()}>
-              <VoiceNoteList notes={notes} />
+              <VoiceNoteList notes={notes} compact />
             </div>
           ) : null}
         </div>
