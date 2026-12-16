@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import type { Board } from './types'
 import {
@@ -189,9 +189,9 @@ export default function App() {
 
   const activeBoard = boards.find((board) => board.id === activeId) ?? null
 
-  const updateBoard = (next: Board) => {
+  const updateBoard = useCallback((next: Board) => {
     setBoards((previous) => previous.map((board) => (board.id === next.id ? next : board)))
-  }
+  }, [])
 
   const handleCreate = (name: string) => {
     const board = createBoard(name)
