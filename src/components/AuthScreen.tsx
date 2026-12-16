@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { supabase } from '../lib/supabase'
 import { PixelLogo } from './PixelLogo'
@@ -24,6 +24,22 @@ export function AuthScreen({ onGuest }: { onGuest: () => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+
+  useEffect(() => {
+    const hash = window.location.hash
+    if (!hash.includes('error')) return
+    const params = new URLSearchParams(hash.replace(/^#/, ''))
+    const code = params.get('error_code')
+    const description = (params.get('error_description') ?? '').toLowerCase()
+    if (code === 'otp_expired' || description.includes('expired')) {
+      setError('Ссылка подтверждения устарела или уже использована. Войди по паролю или зарегистрируйся заново.')
+    } else if (code) {
+      setError('Не удалось подтвердить почту. Попробуй войти по паролю.')
+    } else {
+      return
+    }
+    window.history.replaceState(null, '', window.location.pathname + window.location.search)
+  }, [])
 
   const switchMode = (next: Mode) => {
     setMode(next)
@@ -53,6 +69,9 @@ export function AuthScreen({ onGuest }: { onGuest: () => void }) {
         const { data, error: authError } = await supabase.auth.signUp({
           email: cleanEmail,
           password,
+          options: {
+            emailRedirectTo: `${window.location.origin}${window.location.pathname}`,
+          },
         })
         if (authError) {
           setError(humanError(authError.message))
