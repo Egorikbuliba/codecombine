@@ -40,9 +40,9 @@ export function createBoard(name = 'Новый дашборд'): Board {
   }
 }
 
-export function loadBoards(): Board[] {
+export function loadBoards(key: string = KEY): Board[] {
   try {
-    const raw = localStorage.getItem(KEY)
+    const raw = localStorage.getItem(key)
     if (!raw) return []
     const parsed = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
@@ -52,12 +52,16 @@ export function loadBoards(): Board[] {
   }
 }
 
-export function saveBoards(boards: Board[]): void {
+export function saveBoards(boards: Board[], key: string = KEY): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify(boards))
+    localStorage.setItem(key, JSON.stringify(boards))
   } catch (error) {
     console.warn('Не удалось сохранить доски', error)
   }
+}
+
+export function cacheKeyFor(userId: string): string {
+  return `${KEY}.${userId}`
 }
 
 const CANVAS_THEMES: CanvasTheme[] = ['graphite', 'dark-grid', 'light-grid', 'paper']

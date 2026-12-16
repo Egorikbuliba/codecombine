@@ -1,6 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { Session } from '@supabase/supabase-js'
 import type { Board } from './types'
-import { createBoard, duplicateBoard, loadBoards, normalizeBoard, saveBoards, uid } from './lib/storage'
+import {
+  cacheKeyFor,
+  createBoard,
+  duplicateBoard,
+  loadBoards,
+  normalizeBoard,
+  saveBoards,
+  uid,
+} from './lib/storage'
+import { fetchCloudBoards, pushCloudBoards } from './lib/cloud'
+import { cloudEnabled, supabase } from './lib/supabase'
+import { AuthScreen } from './components/AuthScreen'
 import { ConfirmDialog, NameDialog } from './components/Dialogs'
 import { BoardLibrary } from './components/BoardLibrary'
 import { BoardView } from './components/BoardView'
@@ -10,6 +22,7 @@ import { PixelBackground } from './components/PixelBackground'
 import { PixelLogo } from './components/PixelLogo'
 import { Preloader } from './components/Preloader'
 import { Sidebar } from './components/Sidebar'
+import type { SyncState } from './components/Sidebar'
 
 export default function App() {
   const [boards, setBoards] = useState<Board[]>(() => loadBoards())
@@ -22,9 +35,109 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
 
+  const [session, setSession] = useState<Session | null>(null)
+  const [authReady, setAuthReady] = useState(!cloudEnabled)
+  const [guestMode, setGuestMode] = useState(false)
+  const [syncState, setSyncState] = useState<SyncState>('loading')
+
+  const syncedRef = useRef<Map<string, string>>(new Map())
+  const readyRef = useRef(false)
+  const userId = session?.user.id ?? null
+
   useEffect(() => {
-    saveBoards(boards)
-  }, [boards])
+    if (!supabase) return
+    let alive = true
+
+    supabase.auth.getSession().then(({ data }) => {
+      if (!alive) return
+      setSession(data.session ?? null)
+      setAuthReady(true)
+    })
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, next) => {
+      setSession(next ?? null)
+      setAuthReady(true)
+    })
+
+    return () => {
+      alive = false
+      listener.subscription.unsubscribe()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!supabase) return
+
+    if (!userId) {
+      readyRef.current = false
+      syncedRef.current = new Map()
+      setBoards(loadBoards())
+      setSyncState('saved')
+      return
+    }
+
+    let alive = true
+    readyRef.current = false
+    setSyncState('loading')
+    setBoards(loadBoards(cacheKeyFor(userId)))
+
+    fetchCloudBoards(userId)
+      .then((remote) => {
+        if (!alive) return
+        syncedRef.current = new Map(remote.map((board) => [board.id, JSON.stringify(board)]))
+        setBoards(remote)
+        readyRef.current = true
+        setSyncState('saved')
+      })
+      .catch((error) => {
+        if (!alive) return
+        console.error('Не удалось загрузить дашборды', error)
+        readyRef.current = true
+        setSyncState('error')
+      })
+
+    return () => {
+      alive = false
+    }
+  }, [userId])
+
+  useEffect(() => {
+    if (!userId) {
+      if (!cloudEnabled) saveBoards(boards)
+      return
+    }
+    if (!readyRef.current) return
+
+    saveBoards(boards, cacheKeyFor(userId))
+    setSyncState('saving')
+
+    const timer = window.setTimeout(() => {
+      const changed: Board[] = []
+      for (const board of boards) {
+        if (syncedRef.current.get(board.id) !== JSON.stringify(board)) changed.push(board)
+      }
+      const alive = new Set(boards.map((board) => board.id))
+      const removed = [...syncedRef.current.keys()].filter((id) => !alive.has(id))
+
+      if (changed.length === 0 && removed.length === 0) {
+        setSyncState('saved')
+        return
+      }
+
+      pushCloudBoards(userId, changed, removed)
+        .then(() => {
+          for (const board of changed) syncedRef.current.set(board.id, JSON.stringify(board))
+          for (const id of removed) syncedRef.current.delete(id)
+          setSyncState('saved')
+        })
+        .catch((error) => {
+          console.error('Не удалось сохранить дашборды', error)
+          setSyncState('error')
+        })
+    }, 700)
+
+    return () => window.clearTimeout(timer)
+  }, [boards, userId])
 
   useEffect(() => {
     if (!toast) return
@@ -91,6 +204,30 @@ export default function App() {
     }
   }
 
+  const handleSignOut = () => {
+    setActiveId(null)
+    setGuestMode(false)
+    setToast('Вы вышли из аккаунта')
+    void supabase?.auth.signOut()
+  }
+
+  if (cloudEnabled && !authReady) {
+    return (
+      <div className="app-shell">
+        <Preloader onDone={() => undefined} />
+      </div>
+    )
+  }
+
+  if (cloudEnabled && !session && !guestMode) {
+    return (
+      <div className="app-shell auth-shell">
+        <PixelBackground />
+        <AuthScreen onGuest={() => setGuestMode(true)} />
+      </div>
+    )
+  }
+
   return (
     <div className="app-shell">
       {loading ? <Preloader onDone={() => setLoading(false)} /> : null}
@@ -100,6 +237,14 @@ export default function App() {
         activeId={activeId}
         libraryActive={!activeBoard}
         open={sidebarOpen}
+        account={
+          session
+            ? {
+                email: session.user.email ?? 'аккаунт',
+                status: syncState,
+              }
+            : null
+        }
         onClose={() => setSidebarOpen(false)}
         onOpenBoard={(id) => {
           setActiveId(id)
@@ -108,6 +253,9 @@ export default function App() {
         onOpenLibrary={() => setActiveId(null)}
         onCreate={() => setCreateOpen(true)}
         onImport={handleImport}
+        onSignOut={handleSignOut}
+        canSignIn={cloudEnabled && !session}
+        onSignIn={() => setGuestMode(false)}
       />
 
       <main className="main-area">

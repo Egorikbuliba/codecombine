@@ -1,19 +1,25 @@
 import { useRef, useState } from 'react'
 import type { Board } from '../types'
 import { blockCountLabel, formatDate } from '../lib/format'
-import { GridIcon, PlusIcon, SearchIcon, UploadIcon, XIcon } from './Icons'
+import { GridIcon, LogOutIcon, PlusIcon, SearchIcon, UploadIcon, XIcon } from './Icons'
 import { PixelLogo } from './PixelLogo'
+
+export type SyncState = 'loading' | 'saving' | 'saved' | 'error'
 
 interface SidebarProps {
   boards: Board[]
   activeId: string | null
   libraryActive: boolean
   open: boolean
+  account: { email: string; status: SyncState } | null
+  canSignIn: boolean
   onClose: () => void
   onOpenBoard: (id: string) => void
   onOpenLibrary: () => void
   onCreate: () => void
   onImport: (file: File) => void
+  onSignOut: () => void
+  onSignIn: () => void
 }
 
 export function Sidebar({
@@ -21,11 +27,15 @@ export function Sidebar({
   activeId,
   libraryActive,
   open,
+  account,
+  canSignIn,
   onClose,
   onOpenBoard,
   onOpenLibrary,
   onCreate,
   onImport,
+  onSignOut,
+  onSignIn,
 }: SidebarProps) {
   const [query, setQuery] = useState('')
   const fileRef = useRef<HTMLInputElement | null>(null)
@@ -132,6 +142,46 @@ export function Sidebar({
             <UploadIcon size={15} />
             Импорт JSON
           </button>
+
+          {account ? (
+            <div className="account-block">
+              <div className="account-row" title={account.email}>
+                <span className={`sync-dot is-${account.status}`} aria-hidden="true" />
+                <span className="account-email">{account.email}</span>
+              </div>
+              <p className="account-status">
+                {account.status === 'error'
+                  ? 'Нет связи с сервером'
+                  : account.status === 'saving'
+                    ? 'Сохраняю на сервер'
+                    : account.status === 'loading'
+                      ? 'Загружаю дашборды'
+                      : 'Всё сохранено'}
+              </p>
+              <button
+                type="button"
+                className="button button-ghost button-block"
+                onClick={() => {
+                  onSignOut()
+                  onClose()
+                }}
+              >
+                <LogOutIcon size={15} />
+                Выйти
+              </button>
+            </div>
+          ) : canSignIn ? (
+            <button
+              type="button"
+              className="button button-ghost button-block"
+              onClick={() => {
+                onSignIn()
+                onClose()
+              }}
+            >
+              Войти в аккаунт
+            </button>
+          ) : null}
         </div>
       </aside>
     </>

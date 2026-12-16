@@ -356,3 +356,13 @@ export function BoldIcon(props: IconProps) {
     </Base>
   )
 }
+
+export function LogOutIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <path d="M14 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4" />
+      <path d="M10 8l-4 4 4 4" />
+      <path d="M6 12h9" />
+    </Base>
+  )
+}
