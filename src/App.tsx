@@ -40,6 +40,7 @@ export default function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [authReady, setAuthReady] = useState(!cloudEnabled)
   const [guestMode, setGuestMode] = useState(false)
+  const [authMode, setAuthMode] = useState<'login' | 'signup'>('login')
   const [syncState, setSyncState] = useState<SyncState>('loading')
   const [storageBroken, setStorageBroken] = useState(false)
 
@@ -249,7 +250,15 @@ export default function App() {
   const handleSignOut = () => {
     setActiveId(null)
     setGuestMode(false)
+    setAuthMode('login')
     setToast('Вы вышли из аккаунта')
+    void supabase?.auth.signOut()
+  }
+
+  const handleAddAccount = () => {
+    setActiveId(null)
+    setGuestMode(false)
+    setAuthMode('signup')
     void supabase?.auth.signOut()
   }
 
@@ -265,7 +274,7 @@ export default function App() {
     return (
       <div className="app-shell auth-shell">
         <PixelBackground />
-        <AuthScreen onGuest={() => setGuestMode(true)} />
+        <AuthScreen initialMode={authMode} onGuest={() => setGuestMode(true)} />
       </div>
     )
   }
@@ -296,8 +305,12 @@ export default function App() {
         onCreate={() => setCreateOpen(true)}
         onImport={handleImport}
         onSignOut={handleSignOut}
+        onAddAccount={handleAddAccount}
         canSignIn={cloudEnabled && !session}
-        onSignIn={() => setGuestMode(false)}
+        onSignIn={() => {
+          setAuthMode('login')
+          setGuestMode(false)
+        }}
       />
 
       <main className="main-area">

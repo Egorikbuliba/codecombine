@@ -1,7 +1,7 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Board } from '../types'
 import { blockCountLabel, formatDate } from '../lib/format'
-import { GridIcon, LogOutIcon, PlusIcon, SearchIcon, UploadIcon, XIcon } from './Icons'
+import { ChevronUpIcon, GridIcon, LogOutIcon, PlusIcon, SearchIcon, UploadIcon, XIcon } from './Icons'
 import { PixelLogo } from './PixelLogo'
 
 export type SyncState = 'loading' | 'saving' | 'saved' | 'error'
@@ -20,6 +20,7 @@ interface SidebarProps {
   onImport: (file: File) => void
   onSignOut: () => void
   onSignIn: () => void
+  onAddAccount: () => void
 }
 
 export function Sidebar({
@@ -36,9 +37,28 @@ export function Sidebar({
   onImport,
   onSignOut,
   onSignIn,
+  onAddAccount,
 }: SidebarProps) {
   const [query, setQuery] = useState('')
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false)
   const fileRef = useRef<HTMLInputElement | null>(null)
+  const accountRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (!accountMenuOpen) return
+    const onPointerDown = (event: PointerEvent) => {
+      if (!accountRef.current?.contains(event.target as Node)) setAccountMenuOpen(false)
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setAccountMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [accountMenuOpen])
   const visible = boards
     .filter((board) => board.name.toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a, b) => b.updatedAt - a.updatedAt)
@@ -64,7 +84,6 @@ export function Sidebar({
           <button type="button" className="icon-button sidebar-close" onClick={onClose} aria-label="Закрыть меню">
             <XIcon size={17} />
           </button>
-          <p className="brand-note">Личное пространство для схем и мыслей</p>
         </div>
 
         <div className="sidebar-actions">
@@ -144,31 +163,54 @@ export function Sidebar({
           </button>
 
           {account ? (
-            <div className="account-block">
-              <div className="account-row" title={account.email}>
-                <span className={`sync-dot is-${account.status}`} aria-hidden="true" />
-                <span className="account-email">{account.email}</span>
-              </div>
-              <p className="account-status">
-                {account.status === 'error'
-                  ? 'Нет связи с сервером'
-                  : account.status === 'saving'
-                    ? 'Сохраняю на сервер'
-                    : account.status === 'loading'
-                      ? 'Загружаю дашборды'
-                      : 'Всё сохранено'}
-              </p>
+            <div className="account-block" ref={accountRef}>
               <button
                 type="button"
-                className="button button-ghost button-block"
-                onClick={() => {
-                  onSignOut()
-                  onClose()
-                }}
+                className={`account-trigger ${accountMenuOpen ? 'is-open' : ''}`}
+                onClick={() => setAccountMenuOpen((open) => !open)}
+                aria-haspopup="menu"
+                aria-expanded={accountMenuOpen}
+                title={account.email}
               >
-                <LogOutIcon size={15} />
-                Выйти
+                <span className="account-avatar" aria-hidden="true">
+                  {account.email.trim().charAt(0).toUpperCase() || '?'}
+                </span>
+                <span className="account-email">{account.email}</span>
+                <ChevronUpIcon size={14} className="account-chevron" />
               </button>
+              {account.status === 'error' ? (
+                <p className="account-note">Нет связи с сервером</p>
+              ) : null}
+              {accountMenuOpen ? (
+                <div className="account-menu" role="menu" aria-label="Аккаунт">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="account-menu-item"
+                    onClick={() => {
+                      setAccountMenuOpen(false)
+                      onAddAccount()
+                      onClose()
+                    }}
+                  >
+                    <PlusIcon size={14} />
+                    Добавить новый аккаунт
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="account-menu-item"
+                    onClick={() => {
+                      setAccountMenuOpen(false)
+                      onSignOut()
+                      onClose()
+                    }}
+                  >
+                    <LogOutIcon size={14} />
+                    Выйти из аккаунта
+                  </button>
+                </div>
+              ) : null}
             </div>
           ) : canSignIn ? (
             <button

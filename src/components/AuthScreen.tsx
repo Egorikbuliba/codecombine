@@ -17,8 +17,14 @@ function humanError(message: string): string {
   return message
 }
 
-export function AuthScreen({ onGuest }: { onGuest: () => void }) {
-  const [mode, setMode] = useState<Mode>('login')
+export function AuthScreen({
+  onGuest,
+  initialMode = 'login',
+}: {
+  onGuest: () => void
+  initialMode?: Mode
+}) {
+  const [mode, setMode] = useState<Mode>(initialMode)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -166,12 +172,6 @@ export function AuthScreen({ onGuest }: { onGuest: () => void }) {
             {submitLabel}
           </button>
         </form>
-
-        <p className="auth-foot">
-          {mode === 'login'
-            ? 'Нет аккаунта? Перейди на вкладку регистрации.'
-            : 'Пароль не короче 6 символов. Почту попросим подтвердить.'}
-        </p>
 
         <button type="button" className="auth-guest" onClick={onGuest}>
           Открыть локальные дашборды без входа

@@ -1168,10 +1168,6 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
         </div>
 
         <div className="board-topbar-right">
-          <span className="save-state">
-            <span className="status-dot" aria-hidden="true" />
-            Сохранено
-          </span>
           <div className="toolbar-group">
             <button
               type="button"
@@ -1269,7 +1265,6 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
 
       {connectFrom ? (
         <div className="connect-banner">
-          <span className="status-dot" aria-hidden="true" />
           Выбери второй блок
           <button type="button" onClick={() => setConnectFrom(null)}>
             Esc
@@ -1277,7 +1272,6 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
         </div>
       ) : connectTool ? (
         <div className="connect-banner mode-banner">
-          <span className="status-dot" aria-hidden="true" />
           Связь: клик по первому, затем по второму блоку
           <button type="button" onClick={() => setConnectTool(false)}>
             Esc
@@ -1287,7 +1281,6 @@ export function BoardView({ board, onChange, onBack, onToggleSidebar }: BoardVie
 
       {headingMode ? (
         <div className="connect-banner mode-banner">
-          <span className="status-dot" aria-hidden="true" />
           Клик по полю, чтобы поставить заголовок
           <button type="button" onClick={() => setHeadingMode(false)}>
             Esc

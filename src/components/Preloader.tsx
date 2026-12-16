@@ -16,7 +16,6 @@ export function Preloader({ onDone }: { onDone: () => void }) {
         <div className="preloader-bar" aria-hidden="true">
           <span />
         </div>
-        <div className="preloader-note">собираем пиксели</div>
       </div>
     </div>
   )

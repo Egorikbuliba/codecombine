@@ -2,7 +2,6 @@ import type { Board } from '../types'
 import { absolutePosition, boundsOf, nodeHeight, nodeWidth } from '../lib/layout'
 import { blockCountLabel, formatDate, plural } from '../lib/format'
 import { CopyIcon, DownloadIcon, PenIcon, PlusIcon, TrashIcon } from './Icons'
-import { PixelLogo } from './PixelLogo'
 
 function MiniPreview({ board }: { board: Board }) {
   const nodes = board.nodes
@@ -226,10 +225,6 @@ export function BoardLibrary({
     <div className="library">
       <header className="library-head">
         <div className="library-head-main">
-          <span className="eyebrow brand-eyebrow">
-            <PixelLogo size={12} />
-            CodeCombine / Workspace
-          </span>
           <h1>Мои дашборды</h1>
         </div>
         <p className="library-meta">
