@@ -3935,3 +3935,33 @@ body {
 .auth-guest:hover {
   color: var(--ink);
 }
+
+.storage-warning {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 320;
+  transform: translateX(-50%);
+  max-width: min(520px, calc(100vw - 32px));
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid #3a2424;
+  border-radius: 1px;
+  background: #120d0d;
+  color: #ffb3b3;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.storage-warning button {
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid currentColor;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12px;
+  white-space: nowrap;
+}

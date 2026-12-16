@@ -6,8 +6,10 @@ import {
   createBoard,
   duplicateBoard,
   loadBoards,
+  loadBoardsFromDb,
   normalizeBoard,
   saveBoards,
+  saveBoardsToDb,
   uid,
 } from './lib/storage'
 import { fetchCloudBoards, pushCloudBoards } from './lib/cloud'
@@ -39,6 +41,7 @@ export default function App() {
   const [authReady, setAuthReady] = useState(!cloudEnabled)
   const [guestMode, setGuestMode] = useState(false)
   const [syncState, setSyncState] = useState<SyncState>('loading')
+  const [storageBroken, setStorageBroken] = useState(false)
 
   const syncedRef = useRef<Map<string, string>>(new Map())
   const readyRef = useRef(false)
@@ -81,6 +84,11 @@ export default function App() {
     setSyncState('loading')
     setBoards(loadBoards(cacheKeyFor(userId)))
 
+    loadBoardsFromDb(cacheKeyFor(userId)).then((cached) => {
+      if (!alive || readyRef.current || cached.length === 0) return
+      setBoards(cached)
+    })
+
     fetchCloudBoards(userId)
       .then((remote) => {
         if (!alive) return
@@ -101,14 +109,45 @@ export default function App() {
     }
   }, [userId])
 
+  // Гостевые доски: IndexedDB держит больше данных, чем localStorage,
+  // и спасает, когда в браузере не хватает квоты (частая причина потерь в Firefox).
+  useEffect(() => {
+    if (userId) return
+    if (cloudEnabled && !guestMode) return
+    let alive = true
+    loadBoardsFromDb().then((stored) => {
+      if (!alive || stored.length === 0) return
+      setBoards((current) => {
+        const currentTime = current.reduce((max, board) => Math.max(max, board.updatedAt || 0), 0)
+        const storedTime = stored.reduce((max, board) => Math.max(max, board.updatedAt || 0), 0)
+        return storedTime > currentTime ? stored : current
+      })
+    })
+    return () => {
+      alive = false
+    }
+  }, [userId, guestMode])
+
   useEffect(() => {
     if (!userId) {
-      if (!cloudEnabled) saveBoards(boards)
-      return
+      if (cloudEnabled && !guestMode) return
+      const localOk = saveBoards(boards)
+      let alive = true
+      saveBoardsToDb(boards).then((dbOk) => {
+        if (alive) setStorageBroken(!localOk && !dbOk)
+      })
+      return () => {
+        alive = false
+      }
     }
     if (!readyRef.current) return
 
-    saveBoards(boards, cacheKeyFor(userId))
+    const key = cacheKeyFor(userId)
+    saveBoards(boards, key)
+    let cacheAlive = true
+    saveBoardsToDb(boards, key).then((dbOk) => {
+      if (cacheAlive && dbOk) setStorageBroken(false)
+    })
     setSyncState('saving')
 
     const timer = window.setTimeout(() => {
@@ -136,8 +175,11 @@ export default function App() {
         })
     }, 700)
 
-    return () => window.clearTimeout(timer)
-  }, [boards, userId])
+    return () => {
+      cacheAlive = false
+      window.clearTimeout(timer)
+    }
+  }, [boards, userId, guestMode])
 
   useEffect(() => {
     if (!toast) return
@@ -344,6 +386,17 @@ export default function App() {
           edges={exportTarget.edges}
           onClose={() => setExportTarget(null)}
         />
+      ) : null}
+
+      {storageBroken ? (
+        <div className="storage-warning" role="status">
+          <span>Браузер не сохраняет доски. Проверь настройки хранения данных.</span>
+          {cloudEnabled && !session ? (
+            <button type="button" onClick={() => setGuestMode(false)}>
+              Войти в аккаунт
+            </button>
+          ) : null}
+        </div>
       ) : null}
 
       {toast ? <div className="toast">{toast}</div> : null}

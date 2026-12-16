@@ -11,6 +11,7 @@ import type {
   NodeData,
   Stroke,
 } from '../types'
+import { readSnapshot, writeSnapshot } from './localDb'
 
 const KEY = 'codecombine.boards.v1'
 
@@ -52,12 +53,24 @@ export function loadBoards(key: string = KEY): Board[] {
   }
 }
 
-export function saveBoards(boards: Board[], key: string = KEY): void {
+export function saveBoards(boards: Board[], key: string = KEY): boolean {
   try {
     localStorage.setItem(key, JSON.stringify(boards))
+    return true
   } catch (error) {
-    console.warn('Не удалось сохранить доски', error)
+    console.warn('Не удалось сохранить доски в localStorage', error)
+    return false
   }
+}
+
+export async function loadBoardsFromDb(key: string = KEY): Promise<Board[]> {
+  const raw = await readSnapshot<unknown>(key)
+  if (!Array.isArray(raw)) return []
+  return raw.map(normalizeBoard).filter(Boolean) as Board[]
+}
+
+export async function saveBoardsToDb(boards: Board[], key: string = KEY): Promise<boolean> {
+  return writeSnapshot(key, boards)
 }
 
 export function cacheKeyFor(userId: string): string {
